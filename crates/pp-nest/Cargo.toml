@@ -1,0 +1,20 @@
+[package]
+name = "pp-nest"
+description = "Finds how many sets of parts fit on a bed, and where each copy goes. Hides the nesting engine behind one interface."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+pp-model.workspace = true
+pp-shadow.workspace = true
+# The engine. sparrow is not on crates.io, so it is pinned to a commit: the
+# one fabric-cutting uses (docs/design.md section 6).
+sparrow = { git = "https://github.com/JeroenGar/sparrow", rev = "6186a79ecc33ba74a4b559b74eb68910c830e073" }
+jagua-rs = { version = "=2.0.0", features = ["spp"] }
+rand = "0.10"
+# The engine's workers are run on the engine's own thread pool.
+rayon = "1.12"
+
+[dev-dependencies]
+pp-3mf.workspace = true

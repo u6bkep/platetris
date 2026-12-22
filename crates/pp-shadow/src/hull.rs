@@ -7,7 +7,7 @@ fn cross(o: Point, a: Point, b: Point) -> f64 {
 }
 
 /// The hull, counter-clockwise, without points that lie along its edges.
-pub(crate) fn convex_hull(points: impl IntoIterator<Item = Point>) -> Vec<Point> {
+pub fn convex_hull(points: impl IntoIterator<Item = Point>) -> Vec<Point> {
     let mut points: Vec<Point> = points.into_iter().collect();
     points.sort_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
     points.dedup();

@@ -2,7 +2,7 @@
 # order they are built in.
 [workspace]
 resolver = "3"
-members = ["crates/pp-model", "crates/pp-3mf", "crates/pp-shadow"]
+members = ["crates/pp-model", "crates/pp-3mf", "crates/pp-shadow", "crates/pp-nest"]
 
 [workspace.package]
 version = "0.1.0"
@@ -13,3 +13,16 @@ publish = false
 pp-model = { path = "crates/pp-model" }
 pp-3mf = { path = "crates/pp-3mf" }
 pp-shadow = { path = "crates/pp-shadow" }
+pp-nest = { path = "crates/pp-nest" }
+
+# The nesting engine is built in development as it is shipped: optimised,
+# since unoptimised it is some hundred times slower and pp-nest's tests
+# run it, and without its own debug assertions, one of which ("coordinate
+# descent exceeded 1000 evals") ends ordinary searches in a panic: 2 of
+# 700 random requests (crates/pp-nest/tests/nest.rs has one).
+[profile.dev.package.sparrow]
+opt-level = 3
+debug-assertions = false
+[profile.dev.package.jagua-rs]
+opt-level = 3
+debug-assertions = false

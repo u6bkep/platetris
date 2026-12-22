@@ -12,6 +12,7 @@ mod simplify;
 
 use pp_model::{Instance, Mesh, Point};
 
+pub use hull::convex_hull;
 pub use project::boundaries;
 pub use simplify::simplify;
 

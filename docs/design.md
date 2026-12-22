@@ -1,8 +1,8 @@
 # Print Packer — Design
 
-Status: **draft 0.6, 2026-12-22**. Reading and shadows are implemented
-(`pp-model`, `pp-3mf`, `pp-shadow`: steps 1 and 2 of section 11); nothing
-else is. Sections 1, 4 and 6 record
+Status: **draft 0.7, 2026-12-22**. Reading, shadows and nesting are
+implemented (`pp-model`, `pp-3mf`, `pp-shadow`, `pp-nest`: steps 1 to 3 of
+section 11); writing and the UI are not. Sections 1, 4 and 6 record
 what the user ruled in conversation on 2026-12-21; section 2 records what
 was read from real files and from the slicers' sources. Items tagged
 **[ASSUMED]** rest on something not yet verified; items tagged **[OPEN]**
@@ -201,8 +201,8 @@ main/
   docs/design.md
 ```
 
-`pp-model`, the reading half of `pp-3mf` and `pp-shadow` exist; the rest
-do not. Tests
+`pp-model`, the reading half of `pp-3mf`, `pp-shadow` and `pp-nest` exist;
+the rest do not. Tests
 that need the sample files read `print-packer/examples/` and are skipped
 when it is absent.
 
@@ -417,8 +417,10 @@ reducing alone takes 13 ms for an outline of 10,000 points, 190 ms for
 - The reducing is not the best there could be: a circle of radius 50 in
   720 points comes to 151 at 0.05 mm, where 70 would do. Each change is
   held to what it could at worst add to the changes before it.
-- **[OPEN]** the tolerance. 0.05 mm is where the tool starts until step 3
-  shows what the count of points costs the search.
+- **[OPEN]** the tolerance. The tool starts at 0.05 mm. Step 3 showed
+  that the count of points costs the search little, since the engine
+  makes a coarser outline of its own (section 6): the tolerance is now a
+  matter of how true the drawn outline looks and how much is drawn.
 
 The shadow is of the mesh alone. What the slicer adds around a part is
 covered by spacing (section 6).
@@ -434,42 +436,164 @@ the spacing of each other and none leaves the bed.
 ### Engine
 
 `sparrow` on `jagua-rs`, as in fabric-cutting, at the revision pinned there
-(`6186a79`, 2026-11-27) to begin with. sparrow is MIT, jagua-rs MPL-2.0.
+(`6186a79`, 2026-11-27). sparrow is MIT, jagua-rs MPL-2.0.
 
 sparrow solves strip packing: a fixed set of items, a strip of fixed width,
 the least length. That is not this problem, but its method is a series of
 the question this problem asks: with the container fixed and the items
 overlapping, can they be moved apart? (`Separator::separate`.) Its own loop
 shortens the strip each time the answer is yes. Ours keeps the strip at the
-bed's size and adds a set each time the answer is yes.
+bed's size and adds a set each time the answer is yes. It is built on
+sparrow's public parts, with no fork (`crates/pp-nest/src/engine.rs`):
+the workers that move parts, the tracker of what lies over what and the
+search for a better place are sparrow's as they are. The separator's
+outer loop alone is written again in `pp-nest`, after sparrow's, so that
+it can be stopped (below).
 
-- **The loop.** Start from a k known to fit. Add a set, its copies put
-  where they overlap least. Separate. If the copies come apart, that is a
-  layout for k + 1: report it and go on. If they do not, within the tries
-  and time allowed, k is the answer.
-- **Reported as found.** Every k that fits is given to the UI with its
-  layout as soon as it is found, so stopping at any moment keeps the best
-  so far.
-- **An upper bound** is the bed's area over the set's area; the search
-  stops there.
-- **[ASSUMED]** this can be built on sparrow's public parts (`LBFBuilder`,
-  `Separator`, `exploration_phase`) without a fork. They have been read,
-  not used. Where it starts (from one set, or from a first guess by area)
-  and how long it tries before giving up are for experiment.
+- **The loop.** Start from the empty bed. For the next set, each copy is
+  laid where it is clear of everything and nearest the bed's left and
+  bottom, as sparrow lays its first layout. If every copy found such a
+  place, that is a layout for one more set and nothing need be moved.
+  Otherwise the copies with no clear place are put anywhere and the
+  separator is asked to move everything apart. If it cannot, it is asked
+  again from its nearest miss, with two copies thrown elsewhere, up to
+  `tries` times; then the count stands.
+- **Reported as found.** Every count that fits is given to the watcher
+  with its layout as soon as it is found, so stopping at any moment keeps
+  the best so far.
+- **An upper bound.** The engine keeps half the spacing clear about every
+  part; those areas cannot overlap and must lie on the bed, so the bed's
+  area over a set's is a bound, and the search stops there. With the turns
+  given one by one, a part that fits the bed in none of them ends the
+  search before it starts. The bound is weak: it allows a third set on
+  the oven mounts' beds, which two plates fill from side to side.
+- **No more than 2,000 copies** on a bed. The engine keeps a number for
+  every pair of copies, and several such tables at once.
+- **A request must be a bed and parts.** A bed more than 10 m on a side,
+  a point more than a kilometre from the frame's origin, a spacing that
+  is no distance: each is refused before the engine sees it. The engine
+  trusts what it is given, and given a bed of 1e14 mm it panics, and of
+  1e30 mm it took 50 GB of memory before the kernel ended it.
+- **Nothing the engine gives is taken on trust.** Every layout is
+  measured without the engine before it is reported (`clearance`: the
+  least distance between any two outlines, and from any outline to the
+  bed's edge). Parts that touch are not clear, whatever spacing was
+  asked, and a copy whose place is not a number is nowhere. One that
+  measures short is not reported: the search ends
+  there, says so, and keeps the last that measured true. So that none
+  does, the engine is asked for a little more than the spacing:
+  0.2% and 0.01 mm, and 2.5e-5 of the bed's diagonal. It rounds the
+  corners of the room it keeps with flat cuts, it works in 32-bit
+  numbers, and it drops a point of an outline nearer than a
+  hundred-thousandth of the part's size to the point before. The cost is
+  that a fit with less than that to spare is not found: squares of 32 mm,
+  2 mm apart, do not go three across a bed of 100, and the bed is called
+  full by area when a set would fit with 0.01 mm to spare.
+- **What the engine needs of an outline.** It is given each outline about
+  the outline's own middle, where its 32-bit numbers are finest (6e-6 mm
+  for a part 100 mm across). Points too near together it drops, as above.
+  What is left must not cross itself or pass twice through one point, or
+  the engine refuses it; such a part is given as its convex hull instead,
+  which is never too small, and the caller is told. None of the samples'
+  outlines is refused, nor is a neck 1e-7 mm wide. An outline of more
+  than 300 points is first made coarser by `pp_shadow::simplify`, since
+  the engine's making of its own outline takes time as the cube of the
+  points (a quarter of a second at 400, 18 s at 1,600, before the search
+  or its time limit has begun). The samples' have 176 at most.
+- **The engine's own outline.** The engine makes a coarser outline of each
+  part for itself, never inside the one it is given: up to 0.1% more area,
+  and narrow bays closed. This is left on, as sparrow has it. For the
+  paper slicer's body and cover it makes 47 and 26 points of 176 and 40
+  (266 and 125 once it has added the spacing's rounded corners), finds the
+  same counts, and halves the time. With it, the tolerance of our own
+  outlines (section 5) matters little to the search.
+- **The same seed gives the same search**, three workers and all, unless
+  it is cut short by its time or its watcher.
+- **Stopping.** The time limit and the watcher are looked at before every
+  round of moving parts apart, and a search runs over its limit by one
+  round: 0.1 s at the worst in 800 random requests. This is why the
+  separator's outer loop is `pp-nest`'s own. sparrow's looks only between
+  bouts of 200 rounds and more, and under it searches ran 9 s over a limit
+  of 1.5 s and 19 s over one of 2.5 s on an idle machine. The loop is
+  sparrow's to the letter otherwise: it gives the same layouts, point for
+  point, on every sample bed.
+- **Any angle is sixteen angles to start from**, the part as it lies
+  among them, each then turned a little. A part that lies on the bed only
+  at an angle between two of them is given no place: a bar of 290 mm on a
+  bed of 250 by 210, which fits from 33 to 44 degrees. A part on a
+  project's bed lies as it was placed, which is one of the sixteen.
+- **The engine is built without its own debug assertions**, in
+  development as when shipped. One of them ("coordinate descent exceeded
+  1000 evals") ended 2 of 700 ordinary searches in a panic.
 - **[ASSUMED]** single-threaded wasm is fast enough to be worth using in a
-  browser. sparrow's own site runs it there. To be measured on the samples.
+  browser. sparrow's own site runs it there. `pp-nest` builds for
+  `wasm32-unknown-unknown`; it has not been run or timed there (step 5).
+
+### What it finds
+
+On this machine, natively, optimised, three workers; spacing 2 mm, no
+margin, any turn, outlines within 0.05 mm, three tries (2026-12-22).
+
+| Bed | A set | Sets found | Of the bed | Last set found at | Search ended at |
+|---|---|---|---|---|---|
+| Oven mounts, beds 0 to 2 | 3 crosses, 1 plate | 2 | 61.8% | 0.03 s | 17 to 23 s |
+| Oven mounts, bed 3 | 3 crosses | 8 | 40.4% | 1.0 s | 32 s |
+| Paper slicer (PrusaSlicer, 360 mm) | 1 body, 1 cover | 13 | 78.0% | 4.5 s | 19 s |
+| Paper slicer (Bambu Studio), plate 0 | 4 bodies, 4 covers | 1 | 47.5% | 0.03 s | 0.03 s, full by area |
+| Paper slicer (Bambu Studio), plate 1 | 1 body, 1 cover | 6 | 71.2% | 0.03 s | 7 s |
+
+- **Finding is quick and giving up is slow.** Most of a search is spent
+  on the set that does not go in: each failed try is 2 to 15 s on these
+  beds. Nothing found tells a set that cannot fit from one that has not
+  yet: what is left overlapping after a failed try is as large for the
+  14th set of the paper slicer, which never went in, as for the 13th,
+  which usually does.
+- **The last set is a matter of tries.** Over 30 seeds the paper slicer's
+  13th set went in 27 times with three tries; over 10 seeds, 7 times on
+  the first try. The crosses came to 8 sets and Bambu Studio's plate 1 to
+  6 in 20 seeds of 20, and never to more.
+- **Many small parts.** An L of 40, 20 and 10 mm on a 256 mm bed: 48 in
+  2.3 s, 171 in 27 s, 544 in 45 s, with one try. Measuring a layout of 544
+  takes 0.7 ms.
+- **The crosses lie as they fall**: 24 on a bed, at 40% of it. Laid in
+  rows by hand they would interlock. This is what the lattice below is
+  for.
+
+Tried and not kept, on the paper slicer's bed over 10 seeds, three tries
+(run ten at a time, so their times are a little long):
+
+- *A failed try begun again from the last layout that fitted, the set
+  laid afresh.* The same counts; 52 s to the end against 42 s, and slower
+  to the 13th set after a first miss.
+- *Loose copies put where they overlap least before the separator
+  starts.* No quicker to the 13th set (4.3 s against 3.6 s at the middle).
+- *A separator that gives up sooner* (sparrow tries until 200 moves in a
+  row gain nothing, three times over). At 100 and three times the 13th
+  set was found in 7 of 10, at 100 and twice in 8, at 50 and three times
+  in 5, against 10 of 10: the time saved is the last set lost.
+- *The engine given our outline as it is, without making its own.* 13
+  sets in 28 of 30 seeds against 27 of 30; 4.1 s to the 13th against
+  2.9 s, and 41 s to the end against 21 s.
 
 ### Spacing, margin and turns
 
 - **Spacing** between parts and **margin** to the bed's edge are the
-  user's, in millimetres. The first value offered comes from the project:
-  the brim's width and the skirt's distance where they are on, or a small
-  fixed gap (ruled 2026-12-21). The exact rule is set when `pp-nest` is
-  built.
+  user's, in millimetres. The first values offered come from the project
+  (ruled 2026-12-21; the rule set 2026-12-22, `pp_nest::offered`):
+  - A brim lies about every part, so the spacing offered is twice the
+    brim's width, and no less than 2 mm. Brims then touch at most.
+  - A skirt goes once about everything, beyond the brims, so the margin
+    offered is the brim's width and then the skirt's distance and its
+    loops, each taken as 0.5 mm wide (the line's width is not read).
+  - A brim the slicer sizes for itself (Bambu Studio's `auto_brim`) has
+    no width in the settings and is offered no room. **[OPEN]** whether
+    to warn of it.
+  - All three samples are offered 2 mm and no margin.
 - **Turns.** A part may turn about Z only. The user chooses per job: any
   angle, quarter turns, or none (as placed). Turning a part changes where
   its seams fall and how the cooling meets it, which is why none is
-  offered.
+  offered. A quarter turn comes back from the engine as 90.0000025
+  degrees and is made 90.
 
 ### What the engine cannot do
 
@@ -491,8 +615,13 @@ not what limits it. The tool says why.
 The copies are of a few shapes, which a general nester makes nothing of.
 Copies of one shape laid in a lattice are found at once and look orderly.
 From the literature, not measured here: they are dense when hundreds fit,
-and waste the edges when a handful fit. A mixed set does not tile simply. A lattice could give the loop its starting
-k. Not built until the loop has been measured without it (section 12).
+and waste the edges when a handful fit. A mixed set does not tile simply.
+A lattice could give the loop its starting k. It was not to be built
+until the loop had been measured without it (section 12). Measured
+(2026-12-22): the loop is quick to a count and the counts hold from seed
+to seed, so a lattice is not needed for speed. Where it would gain is a
+shape that interlocks only in rows, as the oven mounts' crosses do:
+**[OPEN]** whether that is worth building, after v1.
 
 ## 7. Export
 
@@ -519,13 +648,23 @@ The output is the input archive with as little changed as can be.
 - **A bed's place.** A placement on bed i is moved by that bed's origin
   (section 2) to give the instance's place in the slicer's world.
 - **Beds not nested** come out as they went in.
-- **[ASSUMED]** what goes stale (section 2) can be left out and each
-  slicer makes it again: the thumbnails, `plate_N.json`, the G-code of a
-  sliced project. And that Bambu Studio accepts new objects without lines
-  in `<assemble>` and `cut_information.xml`, and with `identify_id`s of our
-  choosing. To be found out by opening what we write (section 9).
-- **[ASSUMED]** PrusaSlicer reads several build items naming one mesh
-  object as that part's instances, whichever way they are written.
+- **What goes stale** (section 2): the thumbnails, `plate_N.json`, the
+  G-code of a sliced project. **[ASSUMED]** these can be left out and each
+  slicer makes them again.
+- **What each slicer accepts**, found by giving it files edited by hand
+  and having it save them again from its command line (2026-12-22,
+  section 9):
+  - PrusaSlicer 2.9.7 reads a part's instances the same whether each is
+    an object of its own holding a component, as it writes them, or a
+    build item naming the mesh object outright, and whatever
+    `instances_count` says. The tool writes them as the slicer does.
+  - Bambu Studio 02.08.02.60 takes a new object that is only in the main
+    model, puts it on the plate it lies over, and gives it a name and
+    settings of its own making. So that a copy keeps its source's name,
+    filament and parts, the tool also copies the source's `<object>` in
+    `model_settings.config` and lists the copy on its plate. Lines in
+    `<assemble>` and `cut_information.xml` are not needed, and an
+    `identify_id` of our choosing is accepted.
 
 ## 8. User interface
 
@@ -552,18 +691,52 @@ One application, 2D. Its design is not settled; this is what is fixed.
 
 ## 9. Checks
 
-- **The slicers are the judges of what we write.** PrusaSlicer 2.9.7 and
-  OrcaSlicer 2.4.2 are installed here. A written file passes when the
-  slicer opens it, shows the instances where we put them on the beds we
-  meant, and slices it. **[ASSUMED]** enough of this can be done from
-  their command lines to run it as a test; otherwise by hand, once per
-  format change. Bambu Studio wrote the sample but is not installed.
+- **The slicers are the judges of what we write.** PrusaSlicer 2.9.7,
+  Bambu Studio 02.08.02.60 (as a flatpak, which sees only files under the
+  home directory) and OrcaSlicer 2.4.2 are installed here. A written file
+  passes when the slicer opens it, shows the instances where we put them
+  on the beds we meant, and slices it. Each can be made to open a project
+  and save it again without its window (2026-12-22):
+  - `prusa-slicer --dont-arrange --export-3mf -o out.3mf in.3mf`, in a
+    tenth of a second. What it saves has the model and
+    `Slic3r_PE_model.config` but no settings, so `pp-3mf` will not read
+    it as a project; its build items are compared instead.
+  - `flatpak run com.bambulab.BambuStudio --outputdir dir --export-3mf
+    out.3mf in.3mf`, in 3 s, with a `result.json` beside it. What it saves
+    is a whole project, its plates worked out afresh from where the
+    instances lie, which `pp-3mf` reads.
+  - OrcaSlicer's command line refuses the Bambu Studio sample ("Param
+    values in 3mf/config error"). Not looked into.
+  **[ASSUMED]** slicing can be had the same way (`--export-gcode`,
+  `--slice`).
 - **Reading** is checked against the samples: the counts in section 2,
   and that every instance lies within the bed it was put on and rests on
   it (`crates/pp-3mf/tests/samples.rs`).
 - **A file written and read again** gives the project that was written.
 - **A layout** is checked apart from the engine: no two shadows nearer
-  than the spacing, none over the bed's edge.
+  than the spacing, none nearer the bed's edge than the margin
+  (`pp_nest::clearance`). The search does this to every layout before it
+  reports it (section 6).
+- **The nester was tried on requests made at random**, by a reviewer with
+  a measure of its own (every pair of edges, no shortcuts) (2026-12-22).
+  `clearance` agreed with that measure on 3.4 million layouts, and in
+  4,700 requests and 35,800 layouts no two parts were nearer than asked,
+  none nearer the edge, and no count or turn was wrong. What it found
+  wrong was at the edges, and each is now a test:
+  - the judge passed a copy whose place was not a number, parts lying
+    over one another when no spacing was asked, and a part inside an
+    outline that goes round twice;
+  - a bed or part of absurd size took all the memory or panicked;
+  - the engine's own debug assertion ended ordinary searches, in
+    development builds only;
+  - an outline of thousands of points held the search up for minutes;
+  - a time limit was overrun by many times its length, and one too long
+    to add to the clock panicked.
+  It also showed what is now written down as limits in section 6: the
+  sixteen angles, and the fits lost to the little more room asked for.
+  Against the crate as mended: 800 random requests and 83 picked by hand
+  pass. The search is kept beside the repository, in
+  `review/2026-12-22-pp-nest`.
 - **Shadows** are written as SVG to be looked at, and are no smaller than
   the boxes Bambu Studio recorded in `plate_1.json` (section 2).
 - **What the shadow crate promises is tried on shapes made at random**:
@@ -586,19 +759,13 @@ One application, 2D. Its design is not settled; this is what is fixed.
 
 ### To verify
 
-- The fixed-bed loop builds on sparrow's public parts (section 6).
 - Single-threaded wasm is fast enough (section 6).
-- What each slicer accepts of what we write (section 7).
+- What each slicer makes again of what goes stale (section 7).
 - Bambu Studio keeps a plate's width and depth as whole numbers
   (`PartPlate.hpp`, `int m_plate_width`), and `pp-3mf` uses the size as
   the settings give it: a printer whose `printable_area` is not whole
   millimetres would have its plates elsewhere. None seen.
-- The slicers can be driven from the command line as a test (section 9).
-- What the engine needs of an outline. jagua-rs keeps points as 32-bit
-  numbers (`geometry/primitives/point.rs`), some 1e-5 mm apart at a bed's
-  size; an outline from `pp-shadow` is in 64 bits and may have points or
-  a neck far closer than that. Step 3 finds what the engine does with
-  such an outline and what `pp-nest` must do to it first.
+- Each slicer slices what we write, from its command line (section 9).
 - damascene's native host is enough as it is (section 3).
 
 ### Open decisions
@@ -607,9 +774,17 @@ One application, 2D. Its design is not settled; this is what is fixed.
   multi-material print has a tower on each bed, and some printers keep a
   corner (`bed_exclude_area`). Giving the engine fixed obstacles is the
   proper answer and is not looked into.
-- **The shadow's tolerance** (section 5).
-- **Beds that are not rectangles.** v1 refuses them, or nests in the
-  largest rectangle inside.
+- **The shadow's tolerance** (section 5). It matters little to the
+  search (section 6); what is left is how the outline looks.
+- **How long to go on.** A search spends most of its time failing to add
+  the set after the last (section 6). The UI must show that it is still
+  looking and let the user stop; how many tries it makes by default, and
+  whether it stops itself after a time, are for step 6.
+- **Beds that are not rectangles.** `pp-nest` refuses them. Nesting in
+  the largest rectangle inside is the alternative.
+- **A lattice for shapes that interlock** (section 6, "Deferred").
+- **A brim the slicer sizes for itself** is offered no room (section 6,
+  "Spacing").
 - **A bed the user wants left alone.** Presumably a tick per bed.
 - **What the UI looks like** beyond section 8.
 
@@ -631,8 +806,10 @@ Each step ends with something that can be checked.
    project's beds and shadows. A reviewer then tried it on shapes made at
    random and found seven faults; what was changed for each, and for an
    eighth found in mending them, is in sections 5 and 12.
-3. `pp-nest`: the fixed-bed loop. Run natively on the samples; counts and
-   times recorded here.
+3. `pp-nest`: the fixed-bed loop. Run natively on the samples. **Done
+   2026-12-22**: section 6 has the counts and times, and what was tried
+   on the way; section 9 has what a reviewer's random requests found. `cargo run -p pp-nest --release --example nest --
+   file.3mf --svg out` fills a project's beds and draws them.
 4. `pp-3mf` writing, and `pp-cli` joining the four. Checked by opening the
    output in the slicers.
 5. The search built for wasm, single-threaded, and timed.
@@ -657,4 +834,9 @@ Each step ends with something that can be checked.
 | The shadow is the union of the loops left when the triangles' shared edges are taken away, on a 64-bit grid (2026-12-22). | It is right for any mesh, and quick: 18 ms for 100,938 triangles. | Every triangle given to the union: the same answer from a hundred times the edges. The union on its usual 32-bit grid: 13 s for the same loops, and specks for pieces. Only the triangles that face up: half the work, and wrong for a mesh whose triangles are not wound alike. Drawing the triangles onto a grid of dots and tracing round them: sure and steady, and an outline a dot too large everywhere. |
 | Points are put on a lattice of 2^-16 mm before the union, which works on a grid a hundred thousand million times finer; triangles narrower than two of the lattice's squares are left out (2026-12-22, after review). | The union cannot be trusted with long edges that lie very close without being the same edge. On the lattice two edges are the same or a square apart, and the union's own rounding is far below that. Measured in section 5. | Trusting the 64-bit grid alone, as the first version did: right for every sample, 44 s for a flat face tipped on edge. Leaving out only triangles narrower than an atom, the first mend: the face tipped exactly on edge was cured, and one tipped a billionth of a degree off was not, its edges 1e-11 mm apart. The union's grid as the lattice (its 32-bit grid, or any fixed one): its rounding is then as large as the gaps between edges, which is the 13 s. Another union: not looked for while this one, behind the lattice, passes every random mesh tried. |
 | An outline is reduced only by changes that keep it from meeting itself, each costed by how far its new corner is from the edge it replaces (2026-12-22, after review). | Then the promise holds by construction: every point added is within the tolerance of the shadow, and nothing is closed in. | Letting the sides of a narrow slot grow across one another and taking the union afterwards, as the first version did: the union's outer boundary took in a room 30 mm from anything, behind a 0.2 mm slot. Costing a squared corner by its distance from the line of the edge dropped: beside a sharp point the corner lands far beyond the point, 25 mm out at a tolerance of 0.0015 mm in the worst found. |
+| The loop lays each set where it is clear before it asks for anything to be moved, and a failed try goes on from its nearest miss; the separator and the engine's own outlines are as sparrow has them (2026-12-22). | Measured in section 6: most sets go in without moving anything, and each of these was the better of what was tried. | Beginning a failed try again from the last layout that fitted; putting loose copies where they overlap least first; a separator that gives up sooner; the engine without its own outlines. Section 6 has what each cost. |
+| Every layout is measured without the engine before it is reported, and the engine is asked for a little more than the spacing (2026-12-22). | Two parts that touch are a failed print, and the engine's rounded corners, 32-bit numbers and dropped points each bring parts a few thousandths of a millimetre nearer than asked. Asked for 0.2% and some 0.02 mm more, what it gives measures no less than the spacing. | Trusting the engine: nothing would say so if a change to it, or to how it is driven, let parts touch. Measuring and allowing a tolerance: "no nearer than the spacing" would then not be what is promised. |
+| The separator's outer loop is written again in `pp-nest`, after sparrow's, and looks at the time and the watcher before every round (2026-12-22, after review). sparrow's licence is kept in `LICENSES/sparrow`. | A time limit, or Stop outside a browser, must end a search when it says. The loop and its round are some 60 lines; everything they call is sparrow's own, public, and it gives the same layouts point for point. | sparrow's `separate` as it is: it looks at its terminator only between bouts, and ran 9 s over a limit of 1.5 s. Stopping it from the listener it reports to: the listener can say nothing back. A fork of sparrow: a second repository to keep, for one loop. |
+| The engine is built without its debug assertions in development too (2026-12-22, after review). | Tests then run the engine that is shipped, and one of its assertions is a guess at how long a descent should take, which ordinary requests exceed. | Leaving them on: 2 of 700 random searches panicked in a development build and none when optimised for release. |
+| No more than 2,000 copies on a bed (2026-12-22). | The engine's tables grow with the square of the count, several of them at once, and the browser has little memory to give. A print bed holds a few hundred parts (544 Ls of 10 mm on a 256 mm bed). | No bound: a dot of a part on a large bed would take the memory before it took the time. |
 | The slicers' sources are read for the format and nothing is copied from them. | They are AGPL, and the bed grid's rules are in no file. | Working the rules out from sample files alone: three files cannot show the ring order of beds or the legacy layout. |
