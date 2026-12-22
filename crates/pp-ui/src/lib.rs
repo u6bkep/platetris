@@ -6,4 +6,5 @@ pub mod host;
 pub mod nav;
 pub mod pool;
 pub mod route;
+pub mod search;
 pub mod theme;
