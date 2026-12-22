@@ -10,7 +10,7 @@ use crate::xml::{self, Node};
 use crate::{Archive, Built, Error};
 
 pub(crate) const SETTINGS: &str = "Metadata/Slic3r_PE.config";
-const OBJECTS: &str = "Metadata/Slic3r_PE_model.config";
+pub(crate) const OBJECTS: &str = "Metadata/Slic3r_PE_model.config";
 
 /// The most beds a project has (`MAX_NUMBER_OF_BEDS`).
 const MOST_BEDS: usize = 9;

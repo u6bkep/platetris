@@ -1,0 +1,16 @@
+[package]
+name = "pp-web"
+description = "The search as a browser runs it: what the page's worker calls."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+pp-3mf.workspace = true
+pp-shadow.workspace = true
+pp-nest.workspace = true
+wasm-bindgen.workspace = true
+js-sys = "0.3"

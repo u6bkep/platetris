@@ -11,7 +11,7 @@ use crate::xml::{self, Node};
 use crate::{Archive, Built, Error};
 
 pub(crate) const SETTINGS: &str = "Metadata/project_settings.config";
-const OBJECTS: &str = "Metadata/model_settings.config";
+pub(crate) const OBJECTS: &str = "Metadata/model_settings.config";
 
 /// The gap between plates, as a part of a plate's size
 /// (`LOGICAL_PART_PLATE_GAP`).

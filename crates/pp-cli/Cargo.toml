@@ -1,0 +1,20 @@
+[package]
+name = "pp-cli"
+description = "Fills the beds of a slicer's 3MF project with as many sets of its parts as fit, from the command line."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "print-packer"
+path = "src/main.rs"
+
+[dependencies]
+pp-model.workspace = true
+pp-3mf.workspace = true
+pp-shadow.workspace = true
+pp-nest.workspace = true
+
+[dev-dependencies]
+# The tests look inside what the slicers save.
+zip = { version = "9.10", default-features = false, features = ["deflate-flate2-zlib-rs"] }

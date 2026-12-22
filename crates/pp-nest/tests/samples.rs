@@ -117,3 +117,53 @@ fn a_search_stops_when_its_time_is_up() {
     assert!(outcome.layout.sets >= 10, "{} sets", outcome.layout.sets);
     assert!(started.elapsed() < Duration::from_millis(2500), "{:?}", started.elapsed());
 }
+
+/// The least and greatest corners of some points.
+fn corners(points: &[pp_model::Point]) -> [f64; 4] {
+    let fold = |axis: usize, least: bool| points.iter().map(|p| p[axis]).fold(if least { f64::MAX } else { f64::MIN }, if least { f64::min } else { f64::max });
+    [fold(0, true), fold(1, true), fold(0, false), fold(1, false)]
+}
+
+/// Every copy a layout stands for casts the shadow the layout placed: the
+/// part's outline, turned and moved, on the bed it was for.
+fn replicas_lie_as_placed(project: &Project, bed: usize, sets: usize) {
+    let job = job_of(project, bed);
+    let request = Request { tries: 1, time: Some(Duration::from_secs(60)), ..job.request.clone() };
+    let outcome = nest(&request, &mut Enough(sets, 0)).unwrap();
+    assert_eq!(outcome.layout.sets, sets);
+    let replicas = job.replicas(project, &outcome.layout);
+    assert_eq!(replicas.len(), outcome.layout.placed.len());
+    let origin = project.beds[bed].origin;
+    for (replica, placed) in replicas.iter().zip(&outcome.layout.placed) {
+        // A copy of one of the bed's instances of the placed part.
+        assert!(job.instances[placed.item].contains(&replica.of));
+        let source = &project.instances[replica.of];
+        assert_eq!(replica.transform.translation[2], source.transform.translation[2]);
+        let copy = pp_model::Instance { transform: replica.transform, ..source.clone() };
+        let cast = pp_shadow::shadow(&copy, &project.meshes, &Options { tolerance_mm: 0.05 }).unwrap();
+        let meant: Vec<pp_model::Point> = request.set[placed.item].outline.iter().map(|&p| placed.apply(p)).map(|p| [p[0] + origin[0], p[1] + origin[1]]).collect();
+        // Each is an outline within 0.05 mm of the same shadow, reduced
+        // on its own.
+        let (lies, placed_at) = (corners(&cast.outline), corners(&meant));
+        assert!(lies.iter().zip(&placed_at).all(|(a, b)| (a - b).abs() < 0.11), "bed {bed}: a copy of {} lies at {lies:?}, and was placed at {placed_at:?}", replica.of);
+        let (cast, meant) = (pp_shadow::area(&cast.outline), pp_shadow::area(&meant));
+        assert!((cast - meant).abs() < 0.005 * meant, "bed {bed}: {cast} mm2 for {meant}");
+    }
+    // Every one of the bed's instances is copied once for each set.
+    for &source in job.instances.iter().flatten() {
+        assert_eq!(replicas.iter().filter(|replica| replica.of == source).count(), sets, "bed {bed}, instance {source}");
+    }
+}
+
+#[test]
+fn the_copies_a_layout_stands_for_lie_where_it_put_them() {
+    // Beds that are not at the world's origin, and parts that are turned
+    // as they lie.
+    if let Some(project) = sample("oven display mounts.3mf") {
+        replicas_lie_as_placed(&project, 1, 2);
+        replicas_lie_as_placed(&project, 3, 4);
+    }
+    if let Some(project) = sample("paper_slicer_v2d_body_bambu.3mf") {
+        replicas_lie_as_placed(&project, 1, 3);
+    }
+}

@@ -1,10 +1,10 @@
 //! One bed of a project as a job for the nester (`docs/design.md` sections
 //! 4 and 6).
 
-use pp_model::{Project, Settings};
+use pp_model::{Project, Replica, Settings, Transform};
 use pp_shadow::{Options, shadow};
 
-use crate::{Item, Request, Turns};
+use crate::{Item, Layout, Request, Turns};
 
 /// The spacing and margin first offered for a project. They are the
 /// user's to change.
@@ -82,6 +82,8 @@ pub enum Note {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Job {
+    /// Which of the project's beds.
+    pub bed: usize,
     /// To be given to [`crate::nest`]. Its seed, tries and time are the
     /// caller's to set.
     pub request: Request,
@@ -130,7 +132,40 @@ pub fn job(project: &Project, bed: usize, spacing_mm: f64, margin_mm: f64, turns
         return Err(Refused::Empty);
     }
 
-    Ok(Job { request: Request { bed: project.bed.bounds(), set, spacing_mm, margin_mm, turns, seed: 0, tries: 1, time: None }, instances, notes })
+    Ok(Job { bed, request: Request { bed: project.bed.bounds(), set, spacing_mm, margin_mm, turns, seed: 0, tries: 1, time: None }, instances, notes })
+}
+
+impl Job {
+    /// The instances that a layout of this job's request puts on the bed,
+    /// in place of the bed's own printed ones (section 7): each of those
+    /// copied once for every set, the layout's places for a part dealt
+    /// out among the bed's instances of it.
+    ///
+    /// A copy lies as the layout has its part, which is as the first of
+    /// the bed's instances of the part lay, turned and moved; it keeps its
+    /// own instance's height above the bed.
+    pub fn replicas(&self, project: &Project, layout: &Layout) -> Vec<Replica> {
+        let origin = project.beds[self.bed].origin;
+        let mut dealt = vec![0; self.instances.len()];
+        layout
+            .placed
+            .iter()
+            .map(|placed| {
+                let of_part = &self.instances[placed.item];
+                let of = of_part[dealt[placed.item] % of_part.len()];
+                dealt[placed.item] += 1;
+                // The item's outline is the first instance's shadow less
+                // the bed's origin, and the place is of that outline.
+                let mut transform = project.instances[of_part[0]]
+                    .transform
+                    .then(&Transform::moved([-origin[0], -origin[1], 0.0]))
+                    .then(&Transform::about_z(placed.turn_deg))
+                    .then(&Transform::moved([placed.move_mm[0] + origin[0], placed.move_mm[1] + origin[1], 0.0]));
+                transform.translation[2] = project.instances[of].transform.translation[2];
+                Replica { of, transform }
+            })
+            .collect()
+    }
 }
 
 #[cfg(test)]

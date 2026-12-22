@@ -9,17 +9,20 @@
 mod bambu;
 mod model;
 mod prusa;
+mod write;
 mod xml;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
-use std::io::{Cursor, Read};
+use std::io::{Cursor, Read, Write};
 
 use pp_model::{Mesh, Project, Transform};
 use zip::ZipArchive;
 use zip::result::ZipError;
 
 use model::{ModelFile, Object};
+
+pub use write::{Rewrite, write};
 
 #[derive(Debug)]
 pub enum Error {
@@ -39,6 +42,8 @@ pub enum Error {
     /// Saved by a PrusaSlicer from before 2.9.0, which laid beds out
     /// another way. `by` is the slicer and its version.
     Older { by: String },
+    /// What [`write`] was asked cannot be written, and why.
+    CannotWrite(String),
 }
 
 impl fmt::Display for Error {
@@ -49,6 +54,7 @@ impl fmt::Display for Error {
             Self::Bad { file, what } => write!(f, "{file} {what}."),
             Self::Unit(unit) => write!(f, "The model is in {unit}, not millimetres."),
             Self::Older { by } => write!(f, "The project was saved by {by}. Before 2.9.0 PrusaSlicer laid its beds out another way: open the project in a current PrusaSlicer and save it again."),
+            Self::CannotWrite(why) => write!(f, "The project cannot be written: {why}."),
             Self::UnknownSlicer => f.write_str("The file is a 3MF, but not a project saved by PrusaSlicer, Bambu Studio or OrcaSlicer: it has no printer's settings."),
         }
     }
@@ -95,6 +101,31 @@ impl<'a> Archive<'a> {
         let mut bytes = Vec::with_capacity(file.size() as usize);
         file.read_to_end(&mut bytes).map_err(|e| Error::Bad { file: name.to_owned(), what: format!("cannot be unpacked: {e}") })?;
         Ok(Some(bytes))
+    }
+
+    /// The archive again, its entries as they are but for those `changed`,
+    /// which have the bytes given, and those `dropped`. An entry that is
+    /// kept is copied as it is packed, not unpacked and packed again.
+    pub(crate) fn repacked(&mut self, changed: &HashMap<String, Vec<u8>>, dropped: &HashSet<String>) -> Result<Vec<u8>, Error> {
+        let cannot = |e: &dyn fmt::Display| Error::CannotWrite(format!("the archive could not be packed: {e}"));
+        let mut out = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+        for index in 0..self.zip.len() {
+            let entry = self.zip.by_index_raw(index).map_err(|e| cannot(&e))?;
+            let name = entry.name().map_err(|e| cannot(&e))?.into_owned();
+            if dropped.contains(&name) {
+                continue;
+            }
+            match changed.get(&name) {
+                Some(bytes) => {
+                    drop(entry);
+                    out.start_file(name, options).map_err(|e| cannot(&e))?;
+                    out.write_all(bytes).map_err(|e| cannot(&e))?;
+                }
+                None => out.raw_copy_file(entry).map_err(|e| cannot(&e))?,
+            }
+        }
+        Ok(out.finish().map_err(|e| cannot(&e))?.into_inner())
     }
 
     /// A file every project has.

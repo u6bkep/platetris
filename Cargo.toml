@@ -2,7 +2,7 @@
 # order they are built in.
 [workspace]
 resolver = "3"
-members = ["crates/pp-model", "crates/pp-3mf", "crates/pp-shadow", "crates/pp-nest"]
+members = ["crates/pp-model", "crates/pp-3mf", "crates/pp-shadow", "crates/pp-nest", "crates/pp-cli", "crates/pp-web", "xtask"]
 
 [workspace.package]
 version = "0.1.0"
@@ -14,6 +14,10 @@ pp-model = { path = "crates/pp-model" }
 pp-3mf = { path = "crates/pp-3mf" }
 pp-shadow = { path = "crates/pp-shadow" }
 pp-nest = { path = "crates/pp-nest" }
+# The browser glue and xtask's making of its JavaScript must be the same
+# version, or the JavaScript does not fit the wasm.
+wasm-bindgen = "=0.2.130"
+wasm-bindgen-cli-support = "=0.2.130"
 
 # The nesting engine is built in development as it is shipped: optimised,
 # since unoptimised it is some hundred times slower and pp-nest's tests

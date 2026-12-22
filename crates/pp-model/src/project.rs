@@ -160,6 +160,17 @@ impl Instance {
     }
 }
 
+/// An instance to be written to a project: a copy of one it has, placed
+/// elsewhere (`docs/design.md` section 7).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Replica {
+    /// Index into [`Project::instances`]: the instance it is a copy of,
+    /// volumes, name and all that the slicer keeps for it.
+    pub of: usize,
+    /// From the object's frame to the slicer's world.
+    pub transform: Transform,
+}
+
 /// A bed (a "plate" in Bambu Studio).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Bed {

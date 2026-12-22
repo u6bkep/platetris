@@ -1,8 +1,9 @@
 # Print Packer — Design
 
-Status: **draft 0.7, 2026-12-22**. Reading, shadows and nesting are
-implemented (`pp-model`, `pp-3mf`, `pp-shadow`, `pp-nest`: steps 1 to 3 of
-section 11); writing and the UI are not. Sections 1, 4 and 6 record
+Status: **draft 0.8, 2026-12-22**. Reading, shadows, nesting, writing and
+the command line are implemented (`pp-model`, `pp-3mf`, `pp-shadow`,
+`pp-nest`, `pp-cli`: steps 1 to 4 of section 11); the browser build and
+the UI are not. Sections 1, 4 and 6 record
 what the user ruled in conversation on 2026-12-21; section 2 records what
 was read from real files and from the slicers' sources. Items tagged
 **[ASSUMED]** rest on something not yet verified; items tagged **[OPEN]**
@@ -197,12 +198,14 @@ main/
     pp-shadow/          a mesh, placed, to its outline on the bed
     pp-nest/            the fixed-bed search and the engine adapter
     pp-cli/             the whole path from a file to a file, on the command line
+    pp-web/             the search as a browser runs it: what the page's worker calls
     pp-ui/              the damascene application, its browser host and native entry
+  xtask/                builds what cargo alone does not: the browser's files
+  tools/                scripts: timing the browser's build under Node
   docs/design.md
 ```
 
-`pp-model`, the reading half of `pp-3mf`, `pp-shadow` and `pp-nest` exist;
-the rest do not. Tests
+All but `pp-ui` exist. Tests
 that need the sample files read `print-packer/examples/` and are skipped
 when it is absent.
 
@@ -525,9 +528,9 @@ it can be stopped (below).
 - **The engine is built without its own debug assertions**, in
   development as when shipped. One of them ("coordinate descent exceeded
   1000 evals") ended 2 of 700 ordinary searches in a panic.
-- **[ASSUMED]** single-threaded wasm is fast enough to be worth using in a
-  browser. sparrow's own site runs it there. `pp-nest` builds for
-  `wasm32-unknown-unknown`; it has not been run or timed there (step 5).
+- **In a browser there are no threads**, and the engine's three workers
+  take their turns one after another (`crates/pp-web`). That is fast
+  enough to be worth using: "In the browser", below.
 
 ### What it finds
 
@@ -558,6 +561,33 @@ margin, any turn, outlines within 0.05 mm, three tries (2026-12-22).
 - **The crosses lie as they fall**: 24 on a bed, at 40% of it. Laid in
   rows by hand they would interlock. This is what the lattice below is
   for.
+
+#### In the browser
+
+The same search built for `wasm32-unknown-unknown` and run under Node 26
+on this machine, one thread, three tries (2026-12-22). `cargo run -p xtask
+-- web` builds it and `node tools/time_wasm.mjs project.3mf` times it.
+
+| Bed | Sets found | Last set found at | Search ended at | Natively, three threads |
+|---|---|---|---|---|
+| Oven mounts, bed 1 | 2 | 0.08 s | 75 s | 0.03 s, 21 s |
+| Oven mounts, bed 4 | 8 | 3.0 s | 113 s | 1.0 s, 32 s |
+| Paper slicer (PrusaSlicer) | 13 | 7.6 s | 47 s | 4.5 s, 19 s |
+| Paper slicer (Bambu Studio), plate 1 | 1 | 0.18 s | 0.2 s | 0.03 s, 0.03 s |
+| Paper slicer (Bambu Studio), plate 2 | 6 | 0.19 s | 41 s | 0.03 s, 7 s |
+
+- The counts are the same. The last set comes two to three times later
+  than natively, and the search gives up later still: a minute or
+  two (two and a half to six times later on the beds above), through which the
+  user must be able to see the count and stop.
+- Reading a project and casting its shadows are in those times: 0.2 s of
+  the paper slicer's, which is 13.7 MB of XML.
+- **Three workers there too.** Held to one core natively, over 10 seeds
+  of the paper slicer's bed, three workers taking turns found the 13th
+  set every time, at 6.5 s in the middle and 40 s to the end; one worker
+  found it 8 times of 10, at 5.2 s and 26 s. The set found is worth more
+  than the time.
+- The wasm is 1.6 MB, not yet made smaller.
 
 Tried and not kept, on the paper slicer's bed over 10 seeds, three tries
 (run ten at a time, so their times are a little long):
@@ -648,9 +678,42 @@ The output is the input archive with as little changed as can be.
 - **A bed's place.** A placement on bed i is moved by that bed's origin
   (section 2) to give the instance's place in the slicer's world.
 - **Beds not nested** come out as they went in.
-- **What goes stale** (section 2): the thumbnails, `plate_N.json`, the
-  G-code of a sliced project. **[ASSUMED]** these can be left out and each
-  slicer makes them again.
+- **How a layout becomes instances** (`Job::replicas` in `pp-nest`). A
+  part's outline is the shadow of the first of the bed's instances of it,
+  so a place for the outline is that instance's transform, less the
+  bed's origin, turned, moved, and the origin put back. Every copy of
+  the part lies so, whichever of the bed's instances it is a copy of; it
+  keeps its own instance's height above the bed.
+- **How it is written** (`pp_3mf::write`). Nothing is taken out of a
+  file. An instance that is replaced stays, with its first copy's
+  transform: one attribute's value changed, in its build item. Each
+  further copy is a new object and a new build item, put in just before
+  the tags that close the model's resources and its build, and the
+  slicer's own record is added to. Every other byte is as it was, the
+  instances that are kept among them, and the file's layout does not
+  matter: the places are found by reading the XML, not by its lines.
+  - *PrusaSlicer.* A further copy's object holds the part's object as
+    its one component, as the slicer writes an instance, and its build
+    item is the replaced instance's own with the object and transform
+    changed. The part's `instances_count` is added to.
+  - *Bambu Studio.* A further copy's object is the instance's object
+    written again under a new id, with new `p:UUID`s that the file has
+    not; its build item likewise; the source's `<object>` in
+    `model_settings.config` is written again under the new id, and a
+    `<model_instance>` is added to the source's plate.
+  - New ids are above every id the file's resources have. A file with
+    no id left, a build item inside another, or a Bambu Studio object
+    with two build items is refused.
+- **A bed that gains nothing is not written.** Where the search finds
+  one set, which the bed holds already, or none, the bed comes out as it
+  went in, and `print-packer` says so.
+- **What goes stale** (section 2). For a plate that is written again,
+  Bambu Studio's `Metadata/plate_N.json` and, in a sliced project, the
+  plate's G-code are left out: G-code above all must not outlive the
+  layout it was sliced from. The thumbnails are left in, and show the
+  bed as it was until the slicer saves again. **[ASSUMED]** the slicers
+  make all of these again; Bambu Studio's own sample has no
+  `plate_2.json`.
 - **What each slicer accepts**, found by giving it files edited by hand
   and having it save them again from its command line (2026-12-22,
   section 9):
@@ -707,8 +770,27 @@ One application, 2D. Its design is not settled; this is what is fixed.
     instances lie, which `pp-3mf` reads.
   - OrcaSlicer's command line refuses the Bambu Studio sample ("Param
     values in 3mf/config error"). Not looked into.
-  **[ASSUMED]** slicing can be had the same way (`--export-gcode`,
-  `--slice`).
+  Both also slice from there (`--export-gcode`; `--slice N`).
+  `crates/pp-cli/tests/cli.rs` does all of this to what `print-packer`
+  writes for the samples: each slicer saves it again with every instance
+  on the bed it was put on, where it was put, and slices it. Those tests
+  need the slicers and are run on request (`cargo test -p pp-cli --
+  --ignored`, half a minute). Not looked into: which beds PrusaSlicer's
+  command line slices of a project with several, and what either does
+  with parts that overlap or lie off the bed.
+- **The writer was tried on files made by hand**, by a reviewer
+  (2026-12-22): 76 small projects laid out and filled in ways the
+  slicers do not write. Nothing failed on a file laid out as the slicers
+  lay theirs, and `Job::replicas` put 180 copies where their layouts had
+  them. The first writer went by lines and wrote a changed part's
+  instances afresh, and on other layouts it panicked, wrote XML that did
+  not close, or dropped what lay between build items; it also let a new
+  id meet another resource's, and overflowed on the greatest id. It was
+  written again as section 7 has it. Against that: 63 of the 76 are
+  written and read back right, 7 are refused with the reason, and the 6
+  others are flagged only because a copy carries its source's own
+  comments with it. The cases are kept in `review/2026-12-22-pp-write`,
+  and the worst of them are tests (`crates/pp-3mf/tests/write.rs`).
 - **Reading** is checked against the samples: the counts in section 2,
   and that every instance lies within the bed it was put on and rests on
   it (`crates/pp-3mf/tests/samples.rs`).
@@ -759,13 +841,11 @@ One application, 2D. Its design is not settled; this is what is fixed.
 
 ### To verify
 
-- Single-threaded wasm is fast enough (section 6).
 - What each slicer makes again of what goes stale (section 7).
 - Bambu Studio keeps a plate's width and depth as whole numbers
   (`PartPlate.hpp`, `int m_plate_width`), and `pp-3mf` uses the size as
   the settings give it: a printer whose `printable_area` is not whole
   millimetres would have its plates elsewhere. None seen.
-- Each slicer slices what we write, from its command line (section 9).
 - damascene's native host is enough as it is (section 3).
 
 ### Open decisions
@@ -811,8 +891,13 @@ Each step ends with something that can be checked.
    on the way; section 9 has what a reviewer's random requests found. `cargo run -p pp-nest --release --example nest --
    file.3mf --svg out` fills a project's beds and draws them.
 4. `pp-3mf` writing, and `pp-cli` joining the four. Checked by opening the
-   output in the slicers.
-5. The search built for wasm, single-threaded, and timed.
+   output in the slicers. **Done 2026-12-22**: `cargo run -p pp-cli
+   --release -- in.3mf -o out.3mf` (the binary is `print-packer`) fills
+   every bed of a project; sections 7 and 9 say how it writes and how the
+   slicers judge it.
+5. The search built for wasm, single-threaded, and timed. **Done
+   2026-12-22**: section 6, "In the browser". `crates/pp-web` is what a
+   page's worker will call; `xtask` builds it with its JavaScript.
 6. `pp-ui`: the host and canvas brought over, the search behind its
    interface, then the screens.
 
@@ -839,4 +924,6 @@ Each step ends with something that can be checked.
 | The separator's outer loop is written again in `pp-nest`, after sparrow's, and looks at the time and the watcher before every round (2026-12-22, after review). sparrow's licence is kept in `LICENSES/sparrow`. | A time limit, or Stop outside a browser, must end a search when it says. The loop and its round are some 60 lines; everything they call is sparrow's own, public, and it gives the same layouts point for point. | sparrow's `separate` as it is: it looks at its terminator only between bouts, and ran 9 s over a limit of 1.5 s. Stopping it from the listener it reports to: the listener can say nothing back. A fork of sparrow: a second repository to keep, for one loop. |
 | The engine is built without its debug assertions in development too (2026-12-22, after review). | Tests then run the engine that is shipped, and one of its assertions is a guess at how long a descent should take, which ordinary requests exceed. | Leaving them on: 2 of 700 random searches panicked in a development build and none when optimised for release. |
 | No more than 2,000 copies on a bed (2026-12-22). | The engine's tables grow with the square of the count, several of them at once, and the browser has little memory to give. A print bed holds a few hundred parts (544 Ls of 10 mm on a 256 mm bed). | No bound: a dot of a part on a large bed would take the memory before it took the time. |
+| The writer takes nothing out: the first copy of an instance is the instance, moved, and further copies are added after everything else (2026-12-22, after review). | An instance is an object with records in several files; moving it changes one attribute's value, and nothing this tool does not know of is disturbed. What is added goes where a closing tag begins, which is always a sound place. | Writing a changed part's instances all afresh, as the first PrusaSlicer writer did: the comments, strangers and attributes among them were lost, and its line-by-line placing broke files laid out otherwise. Taking Bambu Studio's objects out and writing all anew: every record of an object, in every file, would have to be found and removed. |
+| A bed on which the search finds no more than it holds comes out as it went in (2026-12-22). | The output is to be the input with as little changed as can be, and moving a set that already fits changes it for nothing. | Writing the one set where the search happened to lay it: the user's own arrangement lost, and nothing gained. |
 | The slicers' sources are read for the format and nothing is copied from them. | They are AGPL, and the bed grid's rules are in no file. | Working the rules out from sample files alone: three files cannot show the ring order of beds or the legacy layout. |

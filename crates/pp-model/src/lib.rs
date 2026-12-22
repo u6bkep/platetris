@@ -6,5 +6,5 @@
 mod project;
 mod transform;
 
-pub use project::{Bed, BedShape, Instance, Mesh, Part, Point, Project, Settings, Slicer, Volume, VolumeKind};
+pub use project::{Bed, BedShape, Instance, Mesh, Part, Point, Project, Replica, Settings, Slicer, Volume, VolumeKind};
 pub use transform::Transform;
