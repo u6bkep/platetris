@@ -167,3 +167,31 @@ fn the_copies_a_layout_stands_for_lie_where_it_put_them() {
         replicas_lie_as_placed(&project, 1, 3);
     }
 }
+
+#[test]
+fn a_bed_as_it_lies_is_a_layout_of_one_set() {
+    // Instances turned to one another (Bambu Studio's plate 1 has four
+    // bodies and four covers, each lying its own way) and beds away from
+    // the world's origin.
+    for (name, bed) in [("paper_slicer_v2d_body_bambu.3mf", 0), ("oven display mounts.3mf", 3)] {
+        let Some(project) = sample(name) else { continue };
+        let job = job_of(&project, bed);
+        let lies = job.lies(&project);
+        assert_eq!(lies.sets, 1);
+        let origin = project.beds[bed].origin;
+        let mut at = 0;
+        for (item, instances) in job.instances.iter().enumerate() {
+            for &instance in instances {
+                let placed = lies.placed[at];
+                at += 1;
+                assert_eq!(placed.item, item);
+                let cast = pp_shadow::shadow(&project.instances[instance], &project.meshes, &Options { tolerance_mm: 0.05 }).unwrap();
+                let own: Vec<pp_model::Point> = cast.outline.iter().map(|p| [p[0] - origin[0], p[1] - origin[1]]).collect();
+                let said: Vec<pp_model::Point> = job.request.set[item].outline.iter().map(|&p| placed.apply(p)).collect();
+                let (own, said) = (corners(&own), corners(&said));
+                assert!(own.iter().zip(&said).all(|(a, b)| (a - b).abs() < 0.11), "{name}, instance {instance}: lies at {own:?}, said to lie at {said:?}");
+            }
+        }
+        assert_eq!(at, lies.placed.len());
+    }
+}

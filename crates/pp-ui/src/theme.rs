@@ -1,8 +1,9 @@
-//! The app's theme: the prototype's colours (`ui-prototype/css/app.css`),
-//! light and dark. Neutral steel panels, safety orange for the one next
-//! action, and colours of their own for what is told apart by hue: one per
-//! order (its bin's colour, everywhere a piece appears), the felt of the
-//! cutting bed, and the machine's tools.
+// In shape from fabric-cutting (crates/fc-ui/src/theme.rs at ba38392): its
+// palettes, with this tool's own colours in place of fabric's.
+
+//! The app's theme, light and dark: neutral steel panels, safety orange
+//! for the one next action, and colours of their own for what is told
+//! apart by hue: one per part of a bed, and the bed itself.
 //!
 //! damascene's stock palettes have one accent hue and four status hues;
 //! these colours are tokens of this palette ([`Palette::with_token`]), so
@@ -31,48 +32,39 @@ const fn c(name: &'static str, rgb: u32) -> Color {
     Color::srgb_token(name, (rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8, 255)
 }
 
-/// The order colours: one per order, by its running number, so a piece's
-/// colour names its bin. The same in light and dark: they fill pieces and
-/// dots, never text.
-pub const ORDER_COLORS: [Color; 12] = [
-    c("order-0", 0xe76f51),
-    c("order-1", 0x2a9d8f),
-    c("order-2", 0xe9c46a),
-    c("order-3", 0x8e6cc0),
-    c("order-4", 0x4ea8de),
-    c("order-5", 0xf4a261),
-    c("order-6", 0x90be6d),
-    c("order-7", 0xd65780),
-    c("order-8", 0x43aa8b),
-    c("order-9", 0xb08968),
-    c("order-10", 0x577590),
-    c("order-11", 0xf28482),
+/// The part colours: one per part of a bed, in the order the parts come.
+/// The same in light and dark: they fill shadows and dots, never text.
+pub const PART_COLORS: [Color; 12] = [
+    c("part-0", 0x4ea8de),
+    c("part-1", 0xe9c46a),
+    c("part-2", 0x2a9d8f),
+    c("part-3", 0xe76f51),
+    c("part-4", 0x8e6cc0),
+    c("part-5", 0xf4a261),
+    c("part-6", 0x90be6d),
+    c("part-7", 0xd65780),
+    c("part-8", 0x43aa8b),
+    c("part-9", 0xb08968),
+    c("part-10", 0x577590),
+    c("part-11", 0xf28482),
 ];
 
-/// The colour of the order with running number `seq` (from 1).
-pub fn order_color(seq: u32) -> Color {
-    ORDER_COLORS[(seq.max(1) as usize - 1) % ORDER_COLORS.len()]
+/// The colour of a bed's part numbered `part`, from 0.
+pub fn part_color(part: usize) -> Color {
+    PART_COLORS[part % PART_COLORS.len()]
 }
 
-/// The cutting bed's felt, under the fabric on the canvas: dark in both
-/// themes, as the real one is.
-pub const FELT: Color = c("felt", 0x2a2d30);
+/// The bed on the canvas: dark in both themes, as a print bed's sheet is.
+pub const BED: Color = c("bed", 0x2a2d30);
 
-/// What lies past the end of the roll, hatched over the felt.
-pub const FELT_PAST: Color = c("felt-past", 0x3b3f43);
+/// The lines marked on the bed, and its edge.
+pub const BED_LINE: Color = c("bed-line", 0x3b3f43);
 
-/// The fabric on the bed, until fabrics have colours of their own (the
-/// fabric record has none yet).
-pub const FABRIC: Color = c("fabric", 0xc9ced2);
-
-/// A piece's outline on the canvas.
-pub const PIECE_EDGE: Color = c("piece-edge", 0x1b1e21);
+/// A shadow's outline on the canvas.
+pub const PART_EDGE: Color = c("part-edge", 0x1b1e21);
 
 fn with_app_tokens(mut p: Palette) -> Palette {
-    for color in ORDER_COLORS
-        .iter()
-        .chain([&FELT, &FELT_PAST, &FABRIC, &PIECE_EDGE])
-    {
+    for color in PART_COLORS.iter().chain([&BED, &BED_LINE, &PART_EDGE]) {
         p = p.with_token(color.token.expect("an app colour is a token"), *color);
     }
     p

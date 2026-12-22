@@ -136,6 +136,30 @@ pub fn job(project: &Project, bed: usize, spacing_mm: f64, margin_mm: f64, turns
 }
 
 impl Job {
+    /// The bed as it lies now, as a layout of one set: each of the bed's
+    /// printed instances is its part's outline, turned and moved from
+    /// where the first of them lies. An instance that is turned to the
+    /// first in no way a layout can say (it cannot be, being of one part)
+    /// is left where the first is.
+    pub fn lies(&self, project: &Project) -> Layout {
+        let origin = project.beds[self.bed].origin;
+        let mut placed = Vec::new();
+        for (item, instances) in self.instances.iter().enumerate() {
+            let first = &project.instances[instances[0]].transform;
+            let at = [first.translation[0] - origin[0], first.translation[1] - origin[1]];
+            for &instance in instances {
+                let other = &project.instances[instance].transform;
+                let turn_deg = first.turn_to(other).unwrap_or(0.0);
+                let (sin, cos) = turn_deg.to_radians().sin_cos();
+                // A point of the first is `at` and what its mesh adds;
+                // the other has the same added, turned, to its own place.
+                let move_mm = [other.translation[0] - origin[0] - (cos * at[0] - sin * at[1]), other.translation[1] - origin[1] - (sin * at[0] + cos * at[1])];
+                placed.push(crate::Placed { item, turn_deg, move_mm });
+            }
+        }
+        Layout { sets: 1, placed }
+    }
+
     /// The instances that a layout of this job's request puts on the bed,
     /// in place of the bed's own printed ones (section 7): each of those
     /// copied once for every set, the layout's places for a part dealt
