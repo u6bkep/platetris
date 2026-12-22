@@ -1,4 +1,4 @@
-# Print Packer — Design
+# Platetris — Design
 
 Status: **draft 0.10, 2026-12-22**. Every step of section 11 has been
 built: reading, shadows, nesting, writing, the command line, the
@@ -51,7 +51,7 @@ placed, for the slicer to open and slice.
 
 ### Sample files
 
-In `print-packer/examples/`, outside the repository:
+In `examples/`, outside the repository:
 
 | File | Written by | What it holds |
 |---|---|---|
@@ -60,7 +60,7 @@ In `print-packer/examples/`, outside the repository:
 | `paper_slicer_v2d_body_bambu.3mf` | Bambu Studio 02.08.02.60 | The same two parts on a Bambu Lab A1 (256 × 256). Plate 1: four bodies and four covers. Plate 2: one of each. |
 
 The slicers' sources, for the rules the files do not state, are in
-`print-packer/references/` (sparse checkouts: PrusaSlicer at tag
+`references/` (sparse checkouts: PrusaSlicer at tag
 `version_2.9.7`, BambuStudio at `9d78c04`). They are AGPL: they are read
 for what the format is, and no code is taken from them.
 
@@ -117,7 +117,7 @@ files of its own under `Metadata/`.
   of the first of its printed volumes that is on one. All 9 beds there can
   be are looked at, and the project has the beds up to the last one used:
   a bed between two used ones is there, empty. An instance over no bed is
-  on none. `pp-3mf` does the same, but for two things: the slicer also
+  on none. `pt-3mf` does the same, but for two things: the slicer also
   counts the point where an edge passes down through the bed's surface,
   and for a bed that is not a rectangle it tests the bed's own shape.
 
@@ -144,7 +144,7 @@ files of its own under `Metadata/`.
   project it works out again which plate each instance is on, from where
   the instance is (`PartPlateList::reload_all_objects`; the lines that
   would take the lists are commented out, "we will rebuild later"). A file
-  the slicer wrote agrees with its lists, and `pp-3mf` reads the lists. For
+  the slicer wrote agrees with its lists, and `pt-3mf` reads the lists. For
   writing, it is the positions that must be right.
 - **Plates also have positions.** Plate i (from 0) is at column `i mod
   cols`, row `i div cols`, where `cols` is the square root of the number of
@@ -181,7 +181,7 @@ shadows, nesting and the UI know only the project.
 ### Repository layout
 
 ```
-print-packer/
+(the project's folder)/
   main/                 git repository, main branch
   <branch>/             git worktrees, siblings of main, named for their branch
   examples/             sample 3MF files, not under version control
@@ -192,23 +192,23 @@ print-packer/
 main/
   Cargo.toml            workspace
   crates/
-    pp-model/           the project's types; no I/O
-    pp-3mf/             reading and writing both slicers' 3MF
-    pp-shadow/          a mesh, placed, to its outline on the bed
-    pp-nest/            the fixed-bed search and the engine adapter
-    pp-cli/             the whole path from a file to a file, on the command line
-    pp-web/             the search alone, built for a browser, for timing under Node
-    pp-ui/              the damascene application, its browser host and native entry
+    pt-model/           the project's types; no I/O
+    pt-3mf/             reading and writing both slicers' 3MF
+    pt-shadow/          a mesh, placed, to its outline on the bed
+    pt-nest/            the fixed-bed search and the engine adapter
+    pt-cli/             the whole path from a file to a file, on the command line
+    pt-web/             the search alone, built for a browser, for timing under Node
+    pt-ui/              the damascene application, its browser host and native entry
   xtask/                builds what cargo alone does not: the browser's files
   tools/                scripts: timing the browser's build under Node
   docs/design.md
 ```
 
 All exist. Tests
-that need the sample files read `print-packer/examples/` and are skipped
+that need the sample files read `examples/` and are skipped
 when it is absent.
 
-`pp-cli` was not asked for. It is here because the path from a file to a
+`pt-cli` was not asked for. It is here because the path from a file to a
 file can be built, measured and checked in the slicers before there is a
 UI, and stays useful afterwards. Put to the user on 2026-12-21 and not
 objected to.
@@ -235,7 +235,7 @@ damascene is taken at the revision fabric-cutting uses (the fork
 `u6bkep/aetna`, `56a1dbb`), so that the copied host fits it. The native
 build uses damascene's own host, `damascene-winit-wgpu`. It was assumed
 to be enough as it is; the user's first run of it showed otherwise. What it
-lacks is made here, in `pp-ui/src/window/` (section 8, "A window of its
+lacks is made here, in `pt-ui/src/window/` (section 8, "A window of its
 own").
 
 ### What is not taken
@@ -279,7 +279,7 @@ as fit" and one "as many (3 A) as fit".
 
 - **Project**: which slicer wrote it, the bed, the settings the tool reads
   (section 6, "Spacing"), the meshes, the instances and the beds. The
-  archive it came from is `pp-3mf`'s to keep, for writing (section 7).
+  archive it came from is `pt-3mf`'s to keep, for writing (section 7).
 - **Bed** (a "plate" in Bambu Studio): its index, its origin in the
   slicer's world, the instances on it, and whether its objects are printed
   one at a time (PrusaSlicer says so for the whole project, Bambu Studio
@@ -369,9 +369,9 @@ edges in 66 loops.
   twice through the point.
 - **The same instance gives the same outline every time, point for
   point.** The loops are walked in a fixed order.
-- **A vertex that is nowhere is refused.** `pp-3mf` refuses a file with a
+- **A vertex that is nowhere is refused.** `pt-3mf` refuses a file with a
   vertex or a transform that is not a number ("nan" and "inf" are read as
-  numbers); `pp-shadow` gives no shadow to an instance with a vertex more
+  numbers); `pt-shadow` gives no shadow to an instance with a vertex more
   than a kilometre from the origin.
 - **Not done: two solids of one object that meet along part of an edge.**
   Where one's corner falls partway along the other's side, the lattice
@@ -448,10 +448,10 @@ the question this problem asks: with the container fixed and the items
 overlapping, can they be moved apart? (`Separator::separate`.) Its own loop
 shortens the strip each time the answer is yes. Ours keeps the strip at the
 bed's size and adds a set each time the answer is yes. It is built on
-sparrow's public parts, with no fork (`crates/pp-nest/src/engine.rs`):
+sparrow's public parts, with no fork (`crates/pt-nest/src/engine.rs`):
 the workers that move parts, the tracker of what lies over what and the
 search for a better place are sparrow's as they are. The separator's
-outer loop alone is written again in `pp-nest`, after sparrow's, so that
+outer loop alone is written again in `pt-nest`, after sparrow's, so that
 it can be stopped (below).
 
 - **The loop.** Start from the empty bed. For the next set, each copy is
@@ -500,7 +500,7 @@ it can be stopped (below).
   the engine refuses it; such a part is given as its convex hull instead,
   which is never too small, and the caller is told. None of the samples'
   outlines is refused, nor is a neck 1e-7 mm wide. An outline of more
-  than 300 points is first made coarser by `pp_shadow::simplify`, since
+  than 300 points is first made coarser by `pt_shadow::simplify`, since
   the engine's making of its own outline takes time as the cube of the
   points (a quarter of a second at 400, 18 s at 1,600, before the search
   or its time limit has begun). The samples' have 176 at most.
@@ -516,7 +516,7 @@ it can be stopped (below).
 - **Stopping.** The time limit and the watcher are looked at before every
   round of moving parts apart, and a search runs over its limit by one
   round: 0.1 s at the worst in 800 random requests. This is why the
-  separator's outer loop is `pp-nest`'s own. sparrow's looks only between
+  separator's outer loop is `pt-nest`'s own. sparrow's looks only between
   bouts of 200 rounds and more, and under it searches ran 9 s over a limit
   of 1.5 s and 19 s over one of 2.5 s on an idle machine. The loop is
   sparrow's to the letter otherwise: it gives the same layouts, point for
@@ -612,7 +612,7 @@ Tried and not kept, on the paper slicer's bed over 10 seeds, three tries
 
 - **Spacing** between parts and **margin** to the bed's edge are the
   user's, in millimetres. The first values offered come from the project
-  (ruled 2026-12-21; the rule set 2026-12-22, `pp_nest::offered`):
+  (ruled 2026-12-21; the rule set 2026-12-22, `pt_nest::offered`):
   - A brim lies about every part, so the spacing offered is twice the
     brim's width, and no less than 2 mm. Brims then touch at most.
   - A skirt goes once about everything, beyond the brims, so the margin
@@ -681,13 +681,13 @@ The output is the input archive with as little changed as can be.
 - **A bed's place.** A placement on bed i is moved by that bed's origin
   (section 2) to give the instance's place in the slicer's world.
 - **Beds not nested** come out as they went in.
-- **How a layout becomes instances** (`Job::replicas` in `pp-nest`). A
+- **How a layout becomes instances** (`Job::replicas` in `pt-nest`). A
   part's outline is the shadow of the first of the bed's instances of it,
   so a place for the outline is that instance's transform, less the
   bed's origin, turned, moved, and the origin put back. Every copy of
   the part lies so, whichever of the bed's instances it is a copy of; it
   keeps its own instance's height above the bed.
-- **How it is written** (`pp_3mf::write`). Nothing is taken out of a
+- **How it is written** (`pt_3mf::write`). Nothing is taken out of a
   file. An instance that is replaced stays, with its first copy's
   transform: one attribute's value changed, in its build item. Each
   further copy is a new object and a new build item, put in just before
@@ -709,7 +709,7 @@ The output is the input archive with as little changed as can be.
     with two build items is refused.
 - **A bed that gains nothing is not written.** Where the search finds
   one set, which the bed holds already, or none, the bed comes out as it
-  went in, and `print-packer` says so.
+  went in, and `platetris` says so.
 - **What goes stale** (section 2). For a plate that is written again,
   Bambu Studio's `Metadata/plate_N.json` and, in a sliced project, the
   plate's G-code are left out: G-code above all must not outlive the
@@ -755,7 +755,7 @@ One application, 2D. Its design is not settled; this is what is fixed.
   by closing or reloading the page (ruled 2026-12-21: an opened project is
   not kept across a reload, and the page asks first).
 
-### How `pp-ui` is put together
+### How `pt-ui` is put together
 
 Built (step 6, 2026-12-22) as below. What it looks like beyond this is
 still open (section 10).
@@ -830,8 +830,8 @@ still open (section 10).
   `.github/workflows/pages.yml` builds it on every push to `main` and
   publishes it to GitHub Pages, which cannot be told to send the
   compressed files and compresses as it sees fit. Natively `cargo
-  run -p pp-ui --release -- project.3mf` (the binary is
-  `print-packer-ui`), on `damascene-winit-wgpu`.
+  run -p pt-ui --release -- project.3mf` (the binary is
+  `platetris-ui`), on `damascene-winit-wgpu`.
 - **Tested** as fabric-cutting's is: the app driven as a host drives it,
   with no window (`tests/common`, `tests/bed.rs`: a project opened, a
   bed filled on a thread, the project exported and read back, the
@@ -867,19 +867,19 @@ still open (section 10).
   and save it again without its window (2026-12-22):
   - `prusa-slicer --dont-arrange --export-3mf -o out.3mf in.3mf`, in a
     tenth of a second. What it saves has the model and
-    `Slic3r_PE_model.config` but no settings, so `pp-3mf` will not read
+    `Slic3r_PE_model.config` but no settings, so `pt-3mf` will not read
     it as a project; its build items are compared instead.
   - `flatpak run com.bambulab.BambuStudio --outputdir dir --export-3mf
     out.3mf in.3mf`, in 3 s, with a `result.json` beside it. What it saves
     is a whole project, its plates worked out afresh from where the
-    instances lie, which `pp-3mf` reads.
+    instances lie, which `pt-3mf` reads.
   - OrcaSlicer's command line refuses the Bambu Studio sample ("Param
     values in 3mf/config error"). Not looked into.
   Both also slice from there (`--export-gcode`; `--slice N`).
-  `crates/pp-cli/tests/cli.rs` does all of this to what `print-packer`
+  `crates/pt-cli/tests/cli.rs` does all of this to what `platetris`
   writes for the samples: each slicer saves it again with every instance
   on the bed it was put on, where it was put, and slices it. Those tests
-  need the slicers and are run on request (`cargo test -p pp-cli --
+  need the slicers and are run on request (`cargo test -p pt-cli --
   --ignored`, half a minute). Not looked into: which beds PrusaSlicer's
   command line slices of a project with several, and what either does
   with parts that overlap or lie off the bed.
@@ -895,14 +895,14 @@ still open (section 10).
   written and read back right, 7 are refused with the reason, and the 6
   others are flagged only because a copy carries its source's own
   comments with it. The cases are kept in `review/2026-12-22-pp-write`,
-  and the worst of them are tests (`crates/pp-3mf/tests/write.rs`).
+  and the worst of them are tests (`crates/pt-3mf/tests/write.rs`).
 - **Reading** is checked against the samples: the counts in section 2,
   and that every instance lies within the bed it was put on and rests on
-  it (`crates/pp-3mf/tests/samples.rs`).
+  it (`crates/pt-3mf/tests/samples.rs`).
 - **A file written and read again** gives the project that was written.
 - **A layout** is checked apart from the engine: no two shadows nearer
   than the spacing, none nearer the bed's edge than the margin
-  (`pp_nest::clearance`). The search does this to every layout before it
+  (`pt_nest::clearance`). The search does this to every layout before it
   reports it (section 6).
 - **The nester was tried on requests made at random**, by a reviewer with
   a measure of its own (every pair of edges, no shortcuts) (2026-12-22).
@@ -936,13 +936,13 @@ still open (section 10).
   what was changed. Against the crate as it is now, 239,000 outlines and
   63,000 meshes pass, none of the meshes taking 3 ms. Each fault is a
   test; three meshes that undid the union are kept
-  (`crates/pp-shadow/tests/cases`); a few hundred random outlines are
+  (`crates/pt-shadow/tests/cases`); a few hundred random outlines are
   tried on every run. The searches themselves are kept beside the
   repository, in `review/2026-12-22-pp-shadow`, to be run again when the
   crate or the union changes.
 - **The UI** is linted on every screen, as fabric-cutting's is.
 
-**The window of its own** (`pp-ui/src/window/`) was read by a reviewer
+**The window of its own** (`pt-ui/src/window/`) was read by a reviewer
 against the protocol's text and the sources of wlroots, KWin and Mutter
 (2026-12-22). No request it sends is an error, and the two readers of the
 connection do not hold each other up. Found and mended: a drag of anything
@@ -960,7 +960,7 @@ chooser open, Browse… does nothing until the program is started again.
 
 - What each slicer makes again of what goes stale (section 7).
 - Bambu Studio keeps a plate's width and depth as whole numbers
-  (`PartPlate.hpp`, `int m_plate_width`), and `pp-3mf` uses the size as
+  (`PartPlate.hpp`, `int m_plate_width`), and `pt-3mf` uses the size as
   the settings give it: a printer whose `printable_area` is not whole
   millimetres would have its plates elsewhere. None seen.
 
@@ -976,7 +976,7 @@ chooser open, Browse… does nothing until the program is started again.
   the set after the last (section 6). The UI must show that it is still
   looking and let the user stop; how many tries it makes by default, and
   whether it stops itself after a time, are for step 6.
-- **Beds that are not rectangles.** `pp-nest` refuses them. Nesting in
+- **Beds that are not rectangles.** `pt-nest` refuses them. Nesting in
   the largest rectangle inside is the alternative.
 - **A lattice for shapes that interlock** (section 6, "Deferred").
 - **A brim the slicer sizes for itself** is offered no room (section 6,
@@ -988,33 +988,33 @@ chooser open, Browse… does nothing until the program is started again.
 
 Each step ends with something that can be checked.
 
-1. `pp-model` and `pp-3mf` reading: both formats to a project. Checked
+1. `pt-model` and `pt-3mf` reading: both formats to a project. Checked
    against the samples. **Done 2026-12-21**: the three samples and two
    more Bambu Studio projects read as section 2 says; the paper slicer
    (13.7 MB of XML) reads in 43 ms natively, optimised; the crate builds
-   for `wasm32-unknown-unknown`. `cargo run -p pp-3mf --release --example
+   for `wasm32-unknown-unknown`. `cargo run -p pt-3mf --release --example
    describe -- file.3mf` says what a project holds.
-2. `pp-shadow`. Checked by eye as SVG, and timed. **Done 2026-12-22**:
+2. `pt-shadow`. Checked by eye as SVG, and timed. **Done 2026-12-22**:
    section 5 has the counts and times. Every instance of every sample has
    an outline nowhere inside its shadow and nowhere more than the
-   tolerance outside it (`crates/pp-shadow/tests/samples.rs`). `cargo run
-   -p pp-shadow --release --example shadows -- file.3mf out.svg` draws a
+   tolerance outside it (`crates/pt-shadow/tests/samples.rs`). `cargo run
+   -p pt-shadow --release --example shadows -- file.3mf out.svg` draws a
    project's beds and shadows. A reviewer then tried it on shapes made at
    random and found seven faults; what was changed for each, and for an
    eighth found in mending them, is in sections 5 and 12.
-3. `pp-nest`: the fixed-bed loop. Run natively on the samples. **Done
+3. `pt-nest`: the fixed-bed loop. Run natively on the samples. **Done
    2026-12-22**: section 6 has the counts and times, and what was tried
-   on the way; section 9 has what a reviewer's random requests found. `cargo run -p pp-nest --release --example nest --
+   on the way; section 9 has what a reviewer's random requests found. `cargo run -p pt-nest --release --example nest --
    file.3mf --svg out` fills a project's beds and draws them.
-4. `pp-3mf` writing, and `pp-cli` joining the four. Checked by opening the
-   output in the slicers. **Done 2026-12-22**: `cargo run -p pp-cli
-   --release -- in.3mf -o out.3mf` (the binary is `print-packer`) fills
+4. `pt-3mf` writing, and `pt-cli` joining the four. Checked by opening the
+   output in the slicers. **Done 2026-12-22**: `cargo run -p pt-cli
+   --release -- in.3mf -o out.3mf` (the binary is `platetris`) fills
    every bed of a project; sections 7 and 9 say how it writes and how the
    slicers judge it.
 5. The search built for wasm, single-threaded, and timed. **Done
-   2026-12-22**: section 6, "In the browser". `crates/pp-web` is the search alone,
-   for timing; the page's worker runs `pp-ui`'s own wasm (step 6).
-6. `pp-ui`: the host and canvas brought over, the search behind its
+   2026-12-22**: section 6, "In the browser". `crates/pt-web` is the search alone,
+   for timing; the page's worker runs `pt-ui`'s own wasm (step 6).
+6. `pt-ui`: the host and canvas brought over, the search behind its
    interface, then the screens. **A first version done 2026-12-22**:
    section 8 says what is built, how it was seen, and what has not been.
    `cargo run -p xtask -- dist` builds the page into `dist/`.
@@ -1039,7 +1039,7 @@ Each step ends with something that can be checked.
 | An outline is reduced only by changes that keep it from meeting itself, each costed by how far its new corner is from the edge it replaces (2026-12-22, after review). | Then the promise holds by construction: every point added is within the tolerance of the shadow, and nothing is closed in. | Letting the sides of a narrow slot grow across one another and taking the union afterwards, as the first version did: the union's outer boundary took in a room 30 mm from anything, behind a 0.2 mm slot. Costing a squared corner by its distance from the line of the edge dropped: beside a sharp point the corner lands far beyond the point, 25 mm out at a tolerance of 0.0015 mm in the worst found. |
 | The loop lays each set where it is clear before it asks for anything to be moved, and a failed try goes on from its nearest miss; the separator and the engine's own outlines are as sparrow has them (2026-12-22). | Measured in section 6: most sets go in without moving anything, and each of these was the better of what was tried. | Beginning a failed try again from the last layout that fitted; putting loose copies where they overlap least first; a separator that gives up sooner; the engine without its own outlines. Section 6 has what each cost. |
 | Every layout is measured without the engine before it is reported, and the engine is asked for a little more than the spacing (2026-12-22). | Two parts that touch are a failed print, and the engine's rounded corners, 32-bit numbers and dropped points each bring parts a few thousandths of a millimetre nearer than asked. Asked for 0.2% and some 0.02 mm more, what it gives measures no less than the spacing. | Trusting the engine: nothing would say so if a change to it, or to how it is driven, let parts touch. Measuring and allowing a tolerance: "no nearer than the spacing" would then not be what is promised. |
-| The separator's outer loop is written again in `pp-nest`, after sparrow's, and looks at the time and the watcher before every round (2026-12-22, after review). sparrow's licence is kept in `LICENSES/sparrow`. | A time limit, or Stop outside a browser, must end a search when it says. The loop and its round are some 60 lines; everything they call is sparrow's own, public, and it gives the same layouts point for point. | sparrow's `separate` as it is: it looks at its terminator only between bouts, and ran 9 s over a limit of 1.5 s. Stopping it from the listener it reports to: the listener can say nothing back. A fork of sparrow: a second repository to keep, for one loop. |
+| The separator's outer loop is written again in `pt-nest`, after sparrow's, and looks at the time and the watcher before every round (2026-12-22, after review). sparrow's licence is kept in `LICENSES/sparrow`. | A time limit, or Stop outside a browser, must end a search when it says. The loop and its round are some 60 lines; everything they call is sparrow's own, public, and it gives the same layouts point for point. | sparrow's `separate` as it is: it looks at its terminator only between bouts, and ran 9 s over a limit of 1.5 s. Stopping it from the listener it reports to: the listener can say nothing back. A fork of sparrow: a second repository to keep, for one loop. |
 | The engine is built without its debug assertions in development too (2026-12-22, after review). | Tests then run the engine that is shipped, and one of its assertions is a guess at how long a descent should take, which ordinary requests exceed. | Leaving them on: 2 of 700 random searches panicked in a development build and none when optimised for release. |
 | No more than 2,000 copies on a bed (2026-12-22). | The engine's tables grow with the square of the count, several of them at once, and the browser has little memory to give. A print bed holds a few hundred parts (544 Ls of 10 mm on a 256 mm bed). | No bound: a dot of a part on a large bed would take the memory before it took the time. |
 | The writer takes nothing out: the first copy of an instance is the instance, moved, and further copies are added after everything else (2026-12-22, after review). | An instance is an object with records in several files; moving it changes one attribute's value, and nothing this tool does not know of is disturbed. What is added goes where a closing tag begins, which is always a sound place. | Writing a changed part's instances all afresh, as the first PrusaSlicer writer did: the comments, strangers and attributes among them were lost, and its line-by-line placing broke files laid out otherwise. Taking Bambu Studio's objects out and writing all anew: every record of an object, in every file, would have to be found and removed. |

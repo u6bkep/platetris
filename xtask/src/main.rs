@@ -1,7 +1,7 @@
 //! What cargo alone does not build.
 //!
 //! - `cargo run -p xtask -- dist`: the app as static files, in `dist/`.
-//! - `cargo run -p xtask -- web`: `pp-web`, the search alone, with the
+//! - `cargo run -p xtask -- web`: `pt-web`, the search alone, with the
 //!   JavaScript that loads it, in `target/web`, for timing under Node.
 
 use std::io::Write;
@@ -49,7 +49,7 @@ fn built(package: &str, out: &Path) -> Result<(), String> {
 
 fn web() -> Result<(), String> {
     let out = root().join("target/web");
-    built("pp-web", &out)?;
+    built("pt-web", &out)?;
     println!("built into {}", out.display());
     Ok(())
 }
@@ -91,11 +91,11 @@ fn hash(bytes: &[u8]) -> String {
 /// `gzip_static on`. (Browsers ask for brotli only over HTTPS and from
 /// localhost.) Any other server sends the files as they are.
 fn dist() -> Result<(), String> {
-    let made = root().join("target/pp-ui-bindgen");
-    built("pp-ui", &made)?;
-    let (js, wasm) = (read(&made.join("pp_ui.js"))?, read(&made.join("pp_ui_bg.wasm"))?);
-    let (js_name, wasm_name) = (format!("pp_ui-{}.js", hash(&js)), format!("pp_ui-{}.wasm", hash(&wasm)));
-    let web = root().join("crates/pp-ui/web");
+    let made = root().join("target/pt-ui-bindgen");
+    built("pt-ui", &made)?;
+    let (js, wasm) = (read(&made.join("pt_ui.js"))?, read(&made.join("pt_ui_bg.wasm"))?);
+    let (js_name, wasm_name) = (format!("pt_ui-{}.js", hash(&js)), format!("pt_ui-{}.wasm", hash(&wasm)));
+    let web = root().join("crates/pt-ui/web");
     let worker = text(&web.join("worker.js"))?.replace("{{JS}}", &js_name).replace("{{WASM}}", &wasm_name);
     let worker_name = format!("worker-{}.js", hash(worker.as_bytes()));
     let index = text(&web.join("index.html"))?;

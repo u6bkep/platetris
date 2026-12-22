@@ -1,0 +1,14 @@
+[package]
+name = "pt-shadow"
+description = "A part's shadow: its outline on the bed, seen from above."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+pt-model.workspace = true
+# Polygon union. jagua-rs brings the same crate, by way of geo.
+i_overlay = "9.4"
+
+[dev-dependencies]
+pt-3mf.workspace = true

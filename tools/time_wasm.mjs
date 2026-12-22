@@ -8,8 +8,8 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const web = new URL("../target/web/", import.meta.url);
-const { default: init, fill_bed } = await import(new URL("pp_web.js", web));
-await init({ module_or_path: readFileSync(fileURLToPath(new URL("pp_web_bg.wasm", web))) });
+const { default: init, fill_bed } = await import(new URL("pt_web.js", web));
+await init({ module_or_path: readFileSync(fileURLToPath(new URL("pt_web_bg.wasm", web))) });
 
 const [file, bed = "1", tries = "3", seconds = "0", seed = "0"] = process.argv.slice(2);
 if (!file) {

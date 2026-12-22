@@ -2,7 +2,7 @@
 # order they are built in.
 [workspace]
 resolver = "3"
-members = ["crates/pp-model", "crates/pp-3mf", "crates/pp-shadow", "crates/pp-nest", "crates/pp-cli", "crates/pp-web", "crates/pp-ui", "xtask"]
+members = ["crates/pt-model", "crates/pt-3mf", "crates/pt-shadow", "crates/pt-nest", "crates/pt-cli", "crates/pt-web", "crates/pt-ui", "xtask"]
 
 [workspace.package]
 version = "0.1.0"
@@ -10,10 +10,10 @@ edition = "2024"
 publish = false
 
 [workspace.dependencies]
-pp-model = { path = "crates/pp-model" }
-pp-3mf = { path = "crates/pp-3mf" }
-pp-shadow = { path = "crates/pp-shadow" }
-pp-nest = { path = "crates/pp-nest" }
+pt-model = { path = "crates/pt-model" }
+pt-3mf = { path = "crates/pt-3mf" }
+pt-shadow = { path = "crates/pt-shadow" }
+pt-nest = { path = "crates/pt-nest" }
 # The UI: damascene at the revision fabric-cutting uses (the branch
 # frame-cost of the fork u6bkep/aetna), so that the browser host copied
 # from there fits it (docs/design.md section 3).
@@ -29,10 +29,10 @@ wasm-bindgen = "=0.2.130"
 wasm-bindgen-cli-support = "=0.2.130"
 
 # The nesting engine is built in development as it is shipped: optimised,
-# since unoptimised it is some hundred times slower and pp-nest's tests
+# since unoptimised it is some hundred times slower and pt-nest's tests
 # run it, and without its own debug assertions, one of which ("coordinate
 # descent exceeded 1000 evals") ends ordinary searches in a panic: 2 of
-# 700 random requests (crates/pp-nest/tests/nest.rs has one).
+# 700 random requests (crates/pt-nest/tests/nest.rs has one).
 [profile.dev.package.sparrow]
 opt-level = 3
 debug-assertions = false

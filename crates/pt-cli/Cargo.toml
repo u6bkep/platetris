@@ -1,0 +1,20 @@
+[package]
+name = "pt-cli"
+description = "Fills the beds of a slicer's 3MF project with as many sets of its parts as fit, from the command line."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "platetris"
+path = "src/main.rs"
+
+[dependencies]
+pt-model.workspace = true
+pt-3mf.workspace = true
+pt-shadow.workspace = true
+pt-nest.workspace = true
+
+[dev-dependencies]
+# The tests look inside what the slicers save.
+zip = { version = "9.10", default-features = false, features = ["deflate-flate2-zlib-rs"] }

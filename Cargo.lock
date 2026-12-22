@@ -3062,92 +3062,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "pp-3mf"
-version = "0.1.0"
-dependencies = [
- "pp-model",
- "quick-xml 0.43.0",
- "serde_json",
- "zip",
-]
-
-[[package]]
-name = "pp-cli"
-version = "0.1.0"
-dependencies = [
- "pp-3mf",
- "pp-model",
- "pp-nest",
- "pp-shadow",
- "zip",
-]
-
-[[package]]
-name = "pp-model"
-version = "0.1.0"
-
-[[package]]
-name = "pp-nest"
-version = "0.1.0"
-dependencies = [
- "jagua-rs",
- "pp-3mf",
- "pp-model",
- "pp-shadow",
- "rand",
- "rayon",
- "sparrow",
-]
-
-[[package]]
-name = "pp-shadow"
-version = "0.1.0"
-dependencies = [
- "i_overlay 9.4.0",
- "pp-3mf",
- "pp-model",
-]
-
-[[package]]
-name = "pp-ui"
-version = "0.1.0"
-dependencies = [
- "console_error_panic_hook",
- "console_log",
- "damascene-core",
- "damascene-wgpu",
- "damascene-winit",
- "damascene-winit-wgpu",
- "js-sys",
- "log",
- "pollster",
- "pp-3mf",
- "pp-model",
- "pp-nest",
- "pp-shadow",
- "rfd",
- "wasm-bindgen",
- "wasm-bindgen-futures",
- "wayland-client",
- "web-sys",
- "web-time",
- "wgpu",
- "winit",
- "zbus",
-]
-
-[[package]]
-name = "pp-web"
-version = "0.1.0"
-dependencies = [
- "js-sys",
- "pp-3mf",
- "pp-nest",
- "pp-shadow",
- "wasm-bindgen",
-]
-
-[[package]]
 name = "presser"
 version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3176,6 +3090,92 @@ name = "profiling"
 version = "1.0.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3d595e54a326bc53c1c197b32d295e14b169e3cfeaa8dc82b529f947fba6bcf5"
+
+[[package]]
+name = "pt-3mf"
+version = "0.1.0"
+dependencies = [
+ "pt-model",
+ "quick-xml 0.43.0",
+ "serde_json",
+ "zip",
+]
+
+[[package]]
+name = "pt-cli"
+version = "0.1.0"
+dependencies = [
+ "pt-3mf",
+ "pt-model",
+ "pt-nest",
+ "pt-shadow",
+ "zip",
+]
+
+[[package]]
+name = "pt-model"
+version = "0.1.0"
+
+[[package]]
+name = "pt-nest"
+version = "0.1.0"
+dependencies = [
+ "jagua-rs",
+ "pt-3mf",
+ "pt-model",
+ "pt-shadow",
+ "rand",
+ "rayon",
+ "sparrow",
+]
+
+[[package]]
+name = "pt-shadow"
+version = "0.1.0"
+dependencies = [
+ "i_overlay 9.4.0",
+ "pt-3mf",
+ "pt-model",
+]
+
+[[package]]
+name = "pt-ui"
+version = "0.1.0"
+dependencies = [
+ "console_error_panic_hook",
+ "console_log",
+ "damascene-core",
+ "damascene-wgpu",
+ "damascene-winit",
+ "damascene-winit-wgpu",
+ "js-sys",
+ "log",
+ "pollster",
+ "pt-3mf",
+ "pt-model",
+ "pt-nest",
+ "pt-shadow",
+ "rfd",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "wayland-client",
+ "web-sys",
+ "web-time",
+ "wgpu",
+ "winit",
+ "zbus",
+]
+
+[[package]]
+name = "pt-web"
+version = "0.1.0"
+dependencies = [
+ "js-sys",
+ "pt-3mf",
+ "pt-nest",
+ "pt-shadow",
+ "wasm-bindgen",
+]
 
 [[package]]
 name = "pxfm"

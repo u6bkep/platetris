@@ -1,4 +1,4 @@
-# Print Packer
+# Platetris
 
 Fills a 3D printer's bed with as many copies of your parts as fit.
 
@@ -48,13 +48,13 @@ right toolchain is installed on first use.
 **Desktop app** (developed and tested on Linux):
 
 ```sh
-cargo run --release -p pp-ui -- project.3mf
+cargo run --release -p pt-ui -- project.3mf
 ```
 
 **Command line**, filling every bed:
 
 ```sh
-cargo run --release -p pp-cli -- project.3mf -o packed.3mf
+cargo run --release -p pt-cli -- project.3mf -o packed.3mf
 ```
 
 **Web page**, built as static files into `dist/`:

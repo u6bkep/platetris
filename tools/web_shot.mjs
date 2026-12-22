@@ -1,6 +1,6 @@
 // Copied from fabric-cutting (tools/web_shot.mjs at ba38392), which had it
 // from scan-to-cushion's pipeline_ui, for
-// pp-ui's page: the canvas is `pp_ui`, and `#status` holds the failure.
+// pt-ui's page: the canvas is `pt_ui`, and `#status` holds the failure.
 //
 // A shot of the browser build in headless Chrome: loads a page, waits until
 // the app has drawn some frames (the canvas's `data-frames`, set by
@@ -252,7 +252,7 @@ const savePng = (file, base64) => {
 // The frames the app has drawn; notes the page's own failure message.
 const drawn = async () => {
     const [count, failed] = await evaluate(
-        "(() => { const s = document.getElementById('status'); return [Number(document.getElementById('pp_ui')?.dataset.frames ?? 0), s?.dataset.state === 'failed' ? s.textContent : null]; })()",
+        "(() => { const s = document.getElementById('status'); return [Number(document.getElementById('pt_ui')?.dataset.frames ?? 0), s?.dataset.state === 'failed' ? s.textContent : null]; })()",
     ).catch(() => [0, null]);
     if (failed) pageFailed(`the page says: ${failed}`);
     return count;
@@ -616,7 +616,7 @@ async function main() {
             }
             case "unhover":
                 // DevTools' own dragCancel sends the page nothing.
-                await evaluate('document.getElementById("pp_ui").dispatchEvent(new DragEvent("dragleave", { bubbles: true })), true');
+                await evaluate('document.getElementById("pt_ui").dispatchEvent(new DragEvent("dragleave", { bubbles: true })), true');
                 break;
             case "reload": {
                 const before = loaded;

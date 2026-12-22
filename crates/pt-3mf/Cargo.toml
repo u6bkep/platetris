@@ -1,0 +1,15 @@
+[package]
+name = "pt-3mf"
+description = "Reads the 3MF projects PrusaSlicer and Bambu Studio save into a pt-model project."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+pt-model.workspace = true
+# Only what a 3MF uses, and nothing that is not Rust: the browser build
+# reads files too.
+zip = { version = "9.10", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+quick-xml = "0.43"
+# Bambu Studio's settings are JSON.
+serde_json = "1"

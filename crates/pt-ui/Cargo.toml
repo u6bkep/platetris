@@ -1,0 +1,97 @@
+[package]
+name = "pt-ui"
+description = "Platetris's window: a damascene app, in a browser page or a window of its own."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+# cdylib: the wasm the page loads; rlib: the native build, which the
+# window, the tests and the lint run.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+pt-model.workspace = true
+pt-3mf.workspace = true
+pt-shadow.workspace = true
+pt-nest.workspace = true
+# The emoji font (about 10 MB) is left out.
+damascene-core = { workspace = true, features = ["inter", "jetbrains-mono", "symbols"] }
+log = "0.4"
+web-time = "1"
+
+# The window of its own.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+damascene-winit-wgpu.workspace = true
+winit.workspace = true
+# Browse…: the desktop's own file chooser. On Linux the desktop portal's,
+# reached through the system's libdbus, which rfd loads when it is first
+# needed, or else `zenity`; none of rfd's GTK is built.
+rfd = "0.18"
+pollster = "1"
+
+# What damascene's host does not do on Linux (src/window/). Both are in its
+# own tree already: winit's Wayland, and the accessibility bus's D-Bus.
+[target.'cfg(target_os = "linux")'.dependencies]
+wayland-client = { version = "0.31", features = ["system"] }
+zbus = "5"
+
+# The browser host (src/host, damascene-web's own by way of fabric-cutting).
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+damascene-wgpu.workspace = true
+damascene-winit.workspace = true
+winit.workspace = true
+wasm-bindgen.workspace = true
+wasm-bindgen-futures = "0.4"
+console_error_panic_hook = "0.1"
+console_log = "1"
+js-sys = "0.3"
+wgpu = { workspace = true, features = ["webgl"] }
+web-sys = { version = "0.3", features = [
+    "AddEventListenerOptions",
+    "BeforeUnloadEvent",
+    "Blob",
+    "BlobPropertyBag",
+    "Clipboard",
+    "ClipboardEvent",
+    "CssStyleDeclaration",
+    "CustomEvent",
+    "CustomEventInit",
+    "DataTransfer",
+    "DedicatedWorkerGlobalScope",
+    "Document",
+    "DragEvent",
+    "Element",
+    "Event",
+    "EventTarget",
+    "File",
+    "FileList",
+    "History",
+    "HtmlAnchorElement",
+    "HtmlCanvasElement",
+    "HtmlDocument",
+    "HtmlElement",
+    "HtmlInputElement",
+    "InputEvent",
+    "KeyboardEvent",
+    "Location",
+    "MediaQueryList",
+    "MessageEvent",
+    "MouseEvent",
+    "Navigator",
+    "PointerEvent",
+    "PopStateEvent",
+    "ResizeObserver",
+    "Url",
+    "VisualViewport",
+    "WheelEvent",
+    "Window",
+    "Worker",
+    "WorkerOptions",
+    "WorkerType",
+    "console",
+] }
+
+[[bin]]
+name = "platetris-ui"
+path = "src/main.rs"

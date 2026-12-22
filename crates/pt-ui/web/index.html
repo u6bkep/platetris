@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Platetris</title>
+    <!-- Lucide's "layout-grid", inline: no request, no 404. -->
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23c2410c' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect width='7' height='7' x='3' y='3' rx='1'/%3E%3Crect width='7' height='7' x='14' y='3' rx='1'/%3E%3Crect width='7' height='7' x='14' y='14' rx='1'/%3E%3Crect width='7' height='7' x='3' y='14' rx='1'/%3E%3C/svg%3E">
+    <style>
+        html, body { margin: 0; height: 100%; overflow: hidden; background: #e6e9eb; }
+        @media (prefers-color-scheme: dark) { html, body { background: #111315; } }
+        /* The app draws everything on this canvas, and takes touch gestures itself. */
+        /* Nothing on the page is the browser's to select: the app keeps its
+           own selection. Without this a page selection (Ctrl A, a triple
+           click) turns every drag on the canvas into a drag of a picture
+           of it. The hidden input the on-screen keyboard types into stays
+           selectable. */
+        html, body { user-select: none; }
+        input { user-select: text; }
+        #pt_ui { display: block; width: 100%; height: 100%; outline: none; touch-action: none; }
+        /* Over the canvas until the app's first frame, and again when it
+           cannot go on. Its colours are the theme's (src/theme.rs). */
+        #status {
+            --track: #d3d8dc; --fill: #c2410c; --failed: #c0262d;
+            position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center;
+            justify-content: center; gap: 12px; padding: 24px; background: inherit; color: #4f5962;
+            font: 14px/1.45 system-ui, sans-serif; text-align: center;
+        }
+        @media (prefers-color-scheme: dark) {
+            #status { --track: #30353a; --fill: #ff8a4c; --failed: #ff7d75; color: #9ba4ac; }
+        }
+        #status[data-state="done"] { display: none; }
+        #status[data-state="failed"] { color: var(--failed); }
+        #status .spinner {
+            width: 22px; height: 22px; border: 2.5px solid var(--track); border-top-color: var(--fill);
+            border-radius: 50%; animation: spin 0.9s linear infinite;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        #status .bar { width: 220px; height: 3px; border-radius: 2px; background: var(--track); overflow: hidden; }
+        #status .bar > div { width: 0; height: 100%; background: var(--fill); transition: width 0.15s; }
+        #status[data-state="starting"] .bar, #status[data-state="failed"] .bar, #status[data-state="failed"] .spinner { display: none; }
+    </style>
+</head>
+<body>
+    <canvas id="pt_ui" tabindex="0" data-worker="{{WORKER}}"></canvas>
+    <div id="status" role="status" data-state="loading">
+        <div class="spinner"></div>
+        <div class="what">Loading</div>
+        <div class="bar"><div></div></div>
+    </div>
+    <!-- Copied from fabric-cutting (crates/fc-ui/web/index.html at ba38392).
+         `cargo run -p xtask -- dist` fills in the names of the app's files,
+         and the wasm's size; each name carries a hash of its content, so a
+         new build is never taken from a cache. The names are relative: the
+         page is served as static files from any folder. -->
+    <script type="module">
+        import init from "{{JS}}";
+        const status = document.getElementById("status");
+        const canvas = document.getElementById("pt_ui");
+        const what = status.querySelector(".what");
+        const fill = status.querySelector(".bar > div");
+        const state = (s, said) => { if (status.dataset.state !== "failed") { status.dataset.state = s; what.textContent = said; } };
+        const fail = (message) => { what.textContent = message; status.dataset.state = "failed"; };
+        canvas.addEventListener("damascene-error", (e) => fail(e.detail.message));
+        // The page shows once the app has drawn it (src/host, `data-frames`).
+        new MutationObserver((_, watcher) => {
+            if (+canvas.dataset.frames > 0) { watcher.disconnect(); state("done", ""); }
+        }).observe(canvas, { attributes: true, attributeFilter: ["data-frames"] });
+
+        // The wasm's bytes are counted against its size as built: a server
+        // may compress it, so the response's own length is no measure. The
+        // count reads a copy; the response goes to the compiler, which
+        // compiles it as it comes.
+        const SIZE = {{WASM_SIZE}};
+        const mb = (n) => Math.round(n / 1e6);
+        async function download() {
+            const response = await fetch("{{WASM}}");
+            if (!response.ok || !response.body) return response;
+            const copy = response.clone().body.getReader();
+            (async () => {
+                for (let got = 0; ; ) {
+                    const { done, value } = await copy.read();
+                    if (done) break;
+                    got += value.length;
+                    fill.style.width = `${Math.min(100, (100 * got) / SIZE)}%`;
+                    if (status.dataset.state === "loading") what.textContent = `Loading ${mb(got)} of ${mb(SIZE)} MB`;
+                }
+                if (status.dataset.state === "loading") state("starting", "Starting");
+            })().catch(() => {});
+            return response;
+        }
+        init({ module_or_path: download() }).catch((e) => fail("The page could not start: " + e));
+    </script>
+</body>
+</html>

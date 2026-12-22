@@ -1,0 +1,16 @@
+[package]
+name = "pt-web"
+description = "The search alone, built for a browser, for timing under Node."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+pt-3mf.workspace = true
+pt-shadow.workspace = true
+pt-nest.workspace = true
+wasm-bindgen.workspace = true
+js-sys = "0.3"

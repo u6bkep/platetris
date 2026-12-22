@@ -1,0 +1,8 @@
+[package]
+name = "pt-model"
+description = "The project a slicer's file holds, the same for every slicer: beds, parts, instances. No I/O."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
