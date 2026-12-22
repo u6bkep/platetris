@@ -2,7 +2,7 @@
 # order they are built in.
 [workspace]
 resolver = "3"
-members = ["crates/pp-model", "crates/pp-3mf", "crates/pp-shadow", "crates/pp-nest", "crates/pp-cli", "crates/pp-web", "xtask"]
+members = ["crates/pp-model", "crates/pp-3mf", "crates/pp-shadow", "crates/pp-nest", "crates/pp-cli", "crates/pp-web", "crates/pp-ui", "xtask"]
 
 [workspace.package]
 version = "0.1.0"
@@ -14,6 +14,15 @@ pp-model = { path = "crates/pp-model" }
 pp-3mf = { path = "crates/pp-3mf" }
 pp-shadow = { path = "crates/pp-shadow" }
 pp-nest = { path = "crates/pp-nest" }
+# The UI: damascene at the revision fabric-cutting uses (the branch
+# frame-cost of the fork u6bkep/aetna), so that the browser host copied
+# from there fits it (docs/design.md section 3).
+damascene-core = { git = "https://github.com/u6bkep/aetna", rev = "56a1dbb80fc443314717442b8ed050ed3eca4047", default-features = false }
+damascene-wgpu = { git = "https://github.com/u6bkep/aetna", rev = "56a1dbb80fc443314717442b8ed050ed3eca4047" }
+damascene-winit = { git = "https://github.com/u6bkep/aetna", rev = "56a1dbb80fc443314717442b8ed050ed3eca4047" }
+damascene-winit-wgpu = { git = "https://github.com/u6bkep/aetna", rev = "56a1dbb80fc443314717442b8ed050ed3eca4047" }
+wgpu = "30"
+winit = "0.30"
 # The browser glue and xtask's making of its JavaScript must be the same
 # version, or the JavaScript does not fit the wasm.
 wasm-bindgen = "=0.2.130"

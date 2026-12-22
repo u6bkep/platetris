@@ -752,6 +752,45 @@ One application, 2D. Its design is not settled; this is what is fixed.
   by closing or reloading the page (ruled 2026-12-21: an opened project is
   not kept across a reload, and the page asks first).
 
+### How `pp-ui` is put together
+
+Being built (step 6); this is the plan it is built to, and what of it
+exists is said in section 11.
+
+- **Files taken from fabric-cutting** (`crates/fc-ui/src` at `ba38392`),
+  copied and then changed here:
+  - `host/mod.rs`, `host/follow.rs`, `host/history.rs`, `host/files.rs`:
+    the browser host. Changed: places are read from and written to the
+    address's fragment (`#/bed/2`); a file dropped or browsed for is read
+    into memory and handed to the app; a download is made from bytes the
+    app holds; the search's worker is started and stopped.
+  - `nav.rs` (the app's history), `theme.rs`, `pool.rs` (the browser
+    build's allocator), `leave.rs` and `notice.rs` in shape.
+  - `pages/cutting/canvas.rs` in shape, as `canvas.rs`: the view (a bed
+    point at the canvas's corner and a scale), zoom about the pointer,
+    pan, the scene as one vector asset, picking by outline. Its scene is
+    a bed and the shadows on it, nothing of fabric.
+- **Places** (`route.rs`): nothing open, and `Bed(n)`.
+- **The app** (`app.rs`): the project open (its bytes, what was read of
+  them, and for each bed its job, its settings, the best layout found
+  and how its search stands), the history, the canvas's state, the
+  question before unsaved work is left.
+- **The search behind one interface** (`search.rs`): `start(bed,
+  request)`, `stop()`, and what comes back, each larger layout and then
+  how it ended. Natively a thread and a channel; in the browser a module
+  worker that loads the same wasm, is sent the request, posts each
+  layout, and is ended by Stop.
+- **Screens**: nothing open (drop a project, or browse); a bed (its
+  shadows as they lie, then as each layout found has them; spacing,
+  margin and turns; Fill, Stop and Export; the beds as tabs).
+- **Built by** `cargo run -p xtask -- dist`: the page, its script, the
+  worker's script and the wasm into `dist/`, each named by its content's
+  hash. Natively `cargo run -p pp-ui -- project.3mf`, on
+  `damascene-winit-wgpu`.
+- **Tested** as fabric-cutting's is: the app driven as a host drives it,
+  with no window (`tests/common`), and every screen linted
+  (`tests/lint.rs`).
+
 ## 9. Checks
 
 - **The slicers are the judges of what we write.** PrusaSlicer 2.9.7,

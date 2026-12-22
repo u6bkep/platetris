@@ -1,0 +1,81 @@
+[package]
+name = "pp-ui"
+description = "Print Packer's window: a damascene app, in a browser page or a window of its own."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+# cdylib: the wasm the page loads; rlib: the native build, which the
+# window, the tests and the lint run.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+pp-model.workspace = true
+pp-3mf.workspace = true
+pp-shadow.workspace = true
+pp-nest.workspace = true
+# The emoji font (about 10 MB) is left out.
+damascene-core = { workspace = true, features = ["inter", "jetbrains-mono", "symbols"] }
+log = "0.4"
+web-time = "1"
+
+# The window of its own.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+damascene-winit-wgpu.workspace = true
+
+# The browser host (src/host, damascene-web's own by way of fabric-cutting).
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+damascene-wgpu.workspace = true
+damascene-winit.workspace = true
+winit.workspace = true
+wasm-bindgen.workspace = true
+wasm-bindgen-futures = "0.4"
+console_error_panic_hook = "0.1"
+console_log = "1"
+js-sys = "0.3"
+wgpu = { workspace = true, features = ["webgl"] }
+web-sys = { version = "0.3", features = [
+    "AddEventListenerOptions",
+    "BeforeUnloadEvent",
+    "Blob",
+    "BlobPropertyBag",
+    "Clipboard",
+    "ClipboardEvent",
+    "CssStyleDeclaration",
+    "CustomEvent",
+    "CustomEventInit",
+    "DataTransfer",
+    "DedicatedWorkerGlobalScope",
+    "Document",
+    "DragEvent",
+    "Element",
+    "Event",
+    "EventTarget",
+    "File",
+    "FileList",
+    "History",
+    "HtmlAnchorElement",
+    "HtmlCanvasElement",
+    "HtmlDocument",
+    "HtmlElement",
+    "HtmlInputElement",
+    "InputEvent",
+    "KeyboardEvent",
+    "Location",
+    "MediaQueryList",
+    "MessageEvent",
+    "MouseEvent",
+    "Navigator",
+    "PointerEvent",
+    "PopStateEvent",
+    "ResizeObserver",
+    "Url",
+    "VisualViewport",
+    "WheelEvent",
+    "Window",
+    "Worker",
+    "WorkerOptions",
+    "WorkerType",
+    "console",
+] }
