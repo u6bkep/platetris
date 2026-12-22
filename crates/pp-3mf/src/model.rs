@@ -160,8 +160,10 @@ fn three<T: std::str::FromStr>(e: &BytesStart, names: [&str; 3]) -> Option<[T; 3
     Some([a?, b?, c?])
 }
 
+/// "nan" and "inf" are read as numbers, and so is one too great to hold;
+/// none of them is anywhere a vertex could be.
 fn vertex(e: &BytesStart) -> Option<[f32; 3]> {
-    three(e, ["x", "y", "z"])
+    three(e, ["x", "y", "z"]).filter(|v: &[f32; 3]| v.iter().all(|x| x.is_finite()))
 }
 
 fn triangle(e: &BytesStart) -> Option<[u32; 3]> {
@@ -179,6 +181,9 @@ fn transform(e: &BytesStart) -> Result<Transform, String> {
 pub(crate) fn parse_transform(text: &str) -> Option<Transform> {
     let numbers: Vec<f64> = text.split_whitespace().map(str::parse).collect::<Result<_, _>>().ok()?;
     let n: [f64; 12] = numbers.try_into().ok()?;
+    if !n.iter().all(|x| x.is_finite()) {
+        return None;
+    }
     Some(Transform {
         linear: [[n[0], n[1], n[2]], [n[3], n[4], n[5]], [n[6], n[7], n[8]]],
         translation: [n[9], n[10], n[11]],
@@ -248,6 +253,18 @@ mod tests {
     fn another_unit_is_refused() {
         let inches = MODEL.replace("millimeter", "inch");
         assert!(matches!(parse("m", inches.as_bytes()), Err(Error::Unit(unit)) if unit == "inch"));
+    }
+
+    #[test]
+    fn a_number_that_is_no_number_is_refused() {
+        for nowhere in ["nan", "inf", "-inf", "1e39"] {
+            let broken = MODEL.replacen(r#"x="0""#, &format!(r#"x="{nowhere}""#), 1);
+            assert_ne!(broken, MODEL);
+            assert!(matches!(parse("m", broken.as_bytes()), Err(Error::Bad { .. })), "{nowhere}");
+        }
+        assert!(parse_transform("1 0 0 0 1 0 0 0 1 10 20 0").is_some());
+        assert!(parse_transform("1 0 0 0 1 0 0 0 1 NaN 20 0").is_none());
+        assert!(parse_transform("1 0 0 0 1 0 0 0 1 10 1e999 0").is_none());
     }
 
     #[test]

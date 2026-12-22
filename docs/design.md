@@ -1,7 +1,8 @@
 # Print Packer — Design
 
-Status: **draft 0.4, 2026-12-22**. Reading is implemented (`pp-model`,
-`pp-3mf`: step 1 of section 11); nothing else is. Sections 1, 4 and 6 record
+Status: **draft 0.6, 2026-12-22**. Reading and shadows are implemented
+(`pp-model`, `pp-3mf`, `pp-shadow`: steps 1 and 2 of section 11); nothing
+else is. Sections 1, 4 and 6 record
 what the user ruled in conversation on 2026-12-21; section 2 records what
 was read from real files and from the slicers' sources. Items tagged
 **[ASSUMED]** rest on something not yet verified; items tagged **[OPEN]**
@@ -200,7 +201,8 @@ main/
   docs/design.md
 ```
 
-`pp-model` and the reading half of `pp-3mf` exist; the rest do not. Tests
+`pp-model`, the reading half of `pp-3mf` and `pp-shadow` exist; the rest
+do not. Tests
 that need the sample files read `print-packer/examples/` and are skipped
 when it is absent.
 
@@ -304,16 +306,119 @@ do not overlap cannot touch when the printer prints layer by layer.
   taken for a part, for the same reason.
 - **Holes are filled.** The engine takes no holes (section 6), so the
   shadow is its outer boundary.
-- **Simplified outward.** The outline is reduced to fewer points within a
-  tolerance, never cutting inside the true shadow.
 - **A part in several pieces** (one object whose volumes do not touch in
   the shadow) has more than one outer boundary. The engine is given their
   convex hull, which wastes the space between them (ruled 2026-12-21, a
-  compromise for v1).
-- **How.** **[ASSUMED]** a polygon boolean crate (`i_overlay`, or `geo`
-  over it, which jagua-rs already brings) unions a hundred thousand
-  triangles in well under a second, natively and in wasm. To be measured on
-  the paper slicer's body before it is settled.
+  compromise for v1). Pieces that meet only at a point are pieces.
+
+### The union
+
+The triangles are not unioned one by one. Each, dropped onto the bed, is
+made to run counter-clockwise, whichever way it faced; an edge that two of
+them run along in opposite ways is then inside what the two cover, and is
+taken away with its opposite. What is left are closed loops round each
+sheet of triangles, which go round every point as many times as there are
+triangles over it, and the union of what they go round at least once is
+the shadow. The paper slicer's body, 100,938 triangles, leaves 2,314
+edges in 66 loops.
+
+- **Nothing is asked of the mesh.** It need not be closed, nor its
+  triangles wound alike: a triangle counts whichever way it faces.
+- **Every point dropped is put on a lattice**, 65,536 to the millimetre:
+  a square of it is 15 millionths of a millimetre, about as finely as a
+  mesh's 32-bit numbers place a vertex at a bed's size, and as the engine
+  keeps a point. From there to the union all is in whole numbers and
+  exact: which way a triangle runs, and whether two edges are one.
+- **Edges are matched by where their ends fall on the lattice**, so the
+  top and the foot of an upright wall match as well as the two sides of a
+  shared edge, and still match when the wall is upright only but for
+  rounding.
+- **The loops are unioned by `i_overlay`** (which jagua-rs brings already,
+  by way of `geo`), **on its 64-bit grid**, whose squares are some
+  1e-17 mm on a bed: a hundred thousand million to one of the lattice's,
+  and the lattice's points fall on it exactly. The union rounds only where
+  edges cross, and by nothing that matters.
+- **Why the lattice.** The union cannot be trusted with long edges that
+  lie within a million or so of its squares of one another without being
+  the same edge: it takes seconds over them, makes thousands of specks,
+  or does not return. Numbers as they
+  come from a transform are full of such edges (the two ends of a wall
+  upright but for rounding; a part tipped a billionth of a degree from
+  square), and so are meshes from CAD at the grain of the union's usual
+  32-bit grid. Before the lattice, the 32-bit grid took 13 s over the
+  paper slicer's body; the 64-bit grid took 2 ms over that and 44 s over
+  four triangles of a face seen edge-on; and of 3,991 meshes tipped all
+  but on edge, 9 ran past 5 s or out of memory and 12 more took up to
+  4 s. On the lattice none of the 3,991 takes 4 ms, and either grid does
+  the body in 19 ms.
+- **A triangle narrower than two squares casts no shadow**: it stands on
+  edge. A face seen edge-on drops to a line, and what the lattice leaves
+  of its triangles are slivers a square or so wide.
+- **A piece under a millionth of a square millimetre is not a piece**,
+  and **points of a boundary within two squares of one another are one
+  point**: where a corner lies within a square of another triangle's side
+  the union gives three. A boundary is therefore true to its shadow
+  within a few squares, some 5e-5 mm.
+- **Each boundary is a simple polygon.** The union is asked for shapes
+  valid by the OGC's rules, so a hole that touches the outside at one
+  point is a hole, and filled, and not a bay with the boundary passing
+  twice through the point.
+- **The same instance gives the same outline every time, point for
+  point.** The loops are walked in a fixed order.
+- **A vertex that is nowhere is refused.** `pp-3mf` refuses a file with a
+  vertex or a transform that is not a number ("nan" and "inf" are read as
+  numbers); `pp-shadow` gives no shadow to an instance with a vertex more
+  than a kilometre from the origin.
+- **Not done: two solids of one object that meet along part of an edge.**
+  Where one's corner falls partway along the other's side, the lattice
+  can leave a crack a square wide between them, and they come out as two
+  pieces and are given their hull. A mesh that is one closed surface has
+  no such corners.
+- **Not done: a surface with no thickness.** Seen edge-on it casts no
+  shadow, and a little off edge-on a hairline a few squares wide, which
+  stays on the boundary. Five of 63,000 random meshes left one.
+
+### Fewer points
+
+The true outline has a point for every facet of every curve. It is reduced
+by two changes, each of which only ever adds to the outline: a point where
+it turns inward is dropped and its neighbours joined across the notch; an
+edge between two points where it turns outward is dropped and the edges
+either side carried on until they meet. Each change adds a triangle, and
+costs how far the furthest point of that triangle is from the outline as
+it was. The cheaper are tried first, and each edge keeps how far it may
+already lie outside, so that nothing ends further out than the tolerance,
+however many changes are made.
+
+A change is not made if the edge it lays would meet another part of the
+outline. A slot narrower than the tolerance therefore stays open, however
+narrow, and what lies behind it stays outside the outline: a small part
+may be nested inside a clip's ring.
+
+The engine then does much the same again as it takes each item in, by its
+own measure (a tenth of a percent of the item's area), closes concavities
+narrower than a hundredth of the item's width, and grows the item by half
+the spacing (sparrow's settings, as fabric-cutting uses them).
+
+What the samples come to, with the area each outline adds to its shadow:
+
+| Part | Triangles | True outline | at 0.01 mm | at 0.05 mm | at 0.1 mm | at 0.2 mm |
+|---|---|---|---|---|---|---|
+| Paper slicer body | 100,938 | 645 points | 295, +0.002% | 176, +0.024% | 130, +0.053% | 93, +0.120% |
+| Paper slicer cover | 70,052 | 228 | 71, +0.002% | 40, +0.042% | 32, +0.053% | 26, +0.087% |
+| Oven mount (a cross) | 3,500 | 296 | 212, +0.003% | 102, +0.016% | 81, +0.025% | 58, +0.055% |
+| Oven mount (a plate) | 6,166 | 152 | 106, +0.000% | 56, +0.000% | 40, +0.001% | 29, +0.002% |
+
+A shadow takes under a millisecond for the oven mounts and 18 ms for the
+body, natively and optimised, the union and the reducing together. The
+reducing alone takes 13 ms for an outline of 10,000 points, 190 ms for
+100,000 and 4 s for a million.
+
+- The reducing is not the best there could be: a circle of radius 50 in
+  720 points comes to 151 at 0.05 mm, where 70 would do. Each change is
+  held to what it could at worst add to the changes before it.
+- **[OPEN]** the tolerance. 0.05 mm is where the tool starts until step 3
+  shows what the count of points costs the search.
 
 The shadow is of the mesh alone. What the slicer adds around a part is
 covered by spacing (section 6).
@@ -461,13 +566,26 @@ One application, 2D. Its design is not settled; this is what is fixed.
   than the spacing, none over the bed's edge.
 - **Shadows** are written as SVG to be looked at, and are no smaller than
   the boxes Bambu Studio recorded in `plate_1.json` (section 2).
+- **What the shadow crate promises is tried on shapes made at random**:
+  that a shadow neither loses nor gains area, that an outline is nowhere
+  inside what it was made from, nowhere more than the tolerance outside
+  it, and does not meet itself, and that neither takes long. A reviewer's
+  search over some 380,000 shapes and meshes found seven faults in the
+  first version (2026-12-22), and a search of meshes tipped all but on
+  edge found the first mend of one of them wanting; sections 5 and 12 say
+  what was changed. Against the crate as it is now, 239,000 outlines and
+  63,000 meshes pass, none of the meshes taking 3 ms. Each fault is a
+  test; three meshes that undid the union are kept
+  (`crates/pp-shadow/tests/cases`); a few hundred random outlines are
+  tried on every run. The searches themselves are kept beside the
+  repository, in `review/2026-12-22-pp-shadow`, to be run again when the
+  crate or the union changes.
 - **The UI** is linted on every screen, as fabric-cutting's is.
 
 ## 10. Assumptions and open questions
 
 ### To verify
 
-- Polygon union is fast enough on a hundred thousand triangles (section 5).
 - The fixed-bed loop builds on sparrow's public parts (section 6).
 - Single-threaded wasm is fast enough (section 6).
 - What each slicer accepts of what we write (section 7).
@@ -476,6 +594,11 @@ One application, 2D. Its design is not settled; this is what is fixed.
   the settings give it: a printer whose `printable_area` is not whole
   millimetres would have its plates elsewhere. None seen.
 - The slicers can be driven from the command line as a test (section 9).
+- What the engine needs of an outline. jagua-rs keeps points as 32-bit
+  numbers (`geometry/primitives/point.rs`), some 1e-5 mm apart at a bed's
+  size; an outline from `pp-shadow` is in 64 bits and may have points or
+  a neck far closer than that. Step 3 finds what the engine does with
+  such an outline and what `pp-nest` must do to it first.
 - damascene's native host is enough as it is (section 3).
 
 ### Open decisions
@@ -484,6 +607,7 @@ One application, 2D. Its design is not settled; this is what is fixed.
   multi-material print has a tower on each bed, and some printers keep a
   corner (`bed_exclude_area`). Giving the engine fixed obstacles is the
   proper answer and is not looked into.
+- **The shadow's tolerance** (section 5).
 - **Beds that are not rectangles.** v1 refuses them, or nests in the
   largest rectangle inside.
 - **A bed the user wants left alone.** Presumably a tick per bed.
@@ -499,7 +623,14 @@ Each step ends with something that can be checked.
    (13.7 MB of XML) reads in 43 ms natively, optimised; the crate builds
    for `wasm32-unknown-unknown`. `cargo run -p pp-3mf --release --example
    describe -- file.3mf` says what a project holds.
-2. `pp-shadow`. Checked by eye as SVG, and timed.
+2. `pp-shadow`. Checked by eye as SVG, and timed. **Done 2026-12-22**:
+   section 5 has the counts and times. Every instance of every sample has
+   an outline nowhere inside its shadow and nowhere more than the
+   tolerance outside it (`crates/pp-shadow/tests/samples.rs`). `cargo run
+   -p pp-shadow --release --example shadows -- file.3mf out.svg` draws a
+   project's beds and shadows. A reviewer then tried it on shapes made at
+   random and found seven faults; what was changed for each, and for an
+   eighth found in mending them, is in sections 5 and 12.
 3. `pp-nest`: the fixed-bed loop. Run natively on the samples; counts and
    times recorded here.
 4. `pp-3mf` writing, and `pp-cli` joining the four. Checked by opening the
@@ -523,4 +654,7 @@ Each step ends with something that can be checked.
 | v1 nests on the bed's whole rectangle and warns of a wipe tower or a kept area; a part in several pieces is given to the engine as its convex hull; the first spacing offered comes from the brim and skirt (2026-12-21, the user's ruling on three compromises). | Each is the simple thing that is never wrong by overlap, only by waste or by a warning the user can act on. | Fixed obstacles in the engine, and items of several pieces: both need work in or around the engine that v1 can be judged without. |
 | A PrusaSlicer project from before 2.9.0 is refused, with what to do about it (2026-12-22). | Its beds lie another way, the slicer moves its instances on loading, and there is no such file here to check a reading of it against. | Reading the old layout as well: a dozen lines, none of which could be tested, for files a current slicer rewrites on saving. Reading it with the current grid: instances on the wrong bed or on none, and nothing said. |
 | Parts are for nesting; what is copied is an instance, each of a bed's instances k times (2026-12-22). | Two instances with one shadow can differ in what the slicer keeps for each, and a bed's set is of those instances. | Copying one instance of each part for all its copies: a red and a blue copy on the bed would come out all red. Telling such instances apart as parts: the nester would be given two items for one shape, and gains nothing by it. |
+| The shadow is the union of the loops left when the triangles' shared edges are taken away, on a 64-bit grid (2026-12-22). | It is right for any mesh, and quick: 18 ms for 100,938 triangles. | Every triangle given to the union: the same answer from a hundred times the edges. The union on its usual 32-bit grid: 13 s for the same loops, and specks for pieces. Only the triangles that face up: half the work, and wrong for a mesh whose triangles are not wound alike. Drawing the triangles onto a grid of dots and tracing round them: sure and steady, and an outline a dot too large everywhere. |
+| Points are put on a lattice of 2^-16 mm before the union, which works on a grid a hundred thousand million times finer; triangles narrower than two of the lattice's squares are left out (2026-12-22, after review). | The union cannot be trusted with long edges that lie very close without being the same edge. On the lattice two edges are the same or a square apart, and the union's own rounding is far below that. Measured in section 5. | Trusting the 64-bit grid alone, as the first version did: right for every sample, 44 s for a flat face tipped on edge. Leaving out only triangles narrower than an atom, the first mend: the face tipped exactly on edge was cured, and one tipped a billionth of a degree off was not, its edges 1e-11 mm apart. The union's grid as the lattice (its 32-bit grid, or any fixed one): its rounding is then as large as the gaps between edges, which is the 13 s. Another union: not looked for while this one, behind the lattice, passes every random mesh tried. |
+| An outline is reduced only by changes that keep it from meeting itself, each costed by how far its new corner is from the edge it replaces (2026-12-22, after review). | Then the promise holds by construction: every point added is within the tolerance of the shadow, and nothing is closed in. | Letting the sides of a narrow slot grow across one another and taking the union afterwards, as the first version did: the union's outer boundary took in a room 30 mm from anything, behind a 0.2 mm slot. Costing a squared corner by its distance from the line of the edge dropped: beside a sharp point the corner lands far beyond the point, 25 mm out at a tolerance of 0.0015 mm in the worst found. |
 | The slicers' sources are read for the format and nothing is copied from them. | They are AGPL, and the bed grid's rules are in no file. | Working the rules out from sample files alone: three files cannot show the ring order of beds or the legacy layout. |
