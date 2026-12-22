@@ -8,7 +8,7 @@
 //! reloading the page gets the browser's own question
 //! (`Hosted::unsaved`).
 
-use std::cell::Cell;
+use std::path::{Path, PathBuf};
 
 use damascene_core::prelude::*;
 use pp_3mf::Rewrite;
@@ -80,6 +80,9 @@ impl Bed {
 /// The project that is open.
 pub struct Open {
     pub name: String,
+    /// The folder it is in, in full: known to a window of its own, never to
+    /// a page.
+    pub folder: Option<PathBuf>,
     bytes: Vec<u8>,
     pub project: Project,
     pub beds: Vec<Bed>,
@@ -93,7 +96,7 @@ impl Open {
     fn new(name: String, bytes: Vec<u8>) -> Result<Self, String> {
         let project = pp_3mf::read(&bytes).map_err(|e| e.to_string())?;
         let offer = pp_nest::offered(&project.settings);
-        let mut open = Self { name, bytes, project, beds: Vec::new(), spacing: number(offer.spacing_mm), margin: number(offer.margin_mm), turns: Turns::Any };
+        let mut open = Self { name, folder: None, bytes, project, beds: Vec::new(), spacing: number(offer.spacing_mm), margin: number(offer.margin_mm), turns: Turns::Any };
         open.beds = (0..open.project.beds.len())
             .map(|bed| {
                 let job = open.job(bed);
@@ -161,6 +164,13 @@ pub fn packed_name(name: &str) -> String {
     format!("{stem} packed.3mf")
 }
 
+/// A project's file, handed over to be opened.
+pub struct Handed {
+    pub name: String,
+    folder: Option<PathBuf>,
+    bytes: Vec<u8>,
+}
+
 pub struct PpApp {
     pub open: Option<Open>,
     pub history: History,
@@ -172,18 +182,21 @@ pub struct PpApp {
     inbox: Mailbox<Incoming>,
     /// A project the user asked to open while the one open has unsaved
     /// work: the question is open.
-    pub leaving: Option<(String, Vec<u8>)>,
+    pub leaving: Option<Handed>,
     /// What went wrong last, said until something else is done.
     pub error: Option<String>,
     /// A file is being read.
     pub reading: bool,
+    /// A file is being dragged over the window.
+    pub hovering: bool,
     pub selection: Selection,
     browses: Vec<String>,
     downloads: Vec<(String, Vec<u8>)>,
     /// Files the host is to read: the browser's number for each, and its
     /// name.
     reads: Vec<Picked>,
-    dark: Cell<bool>,
+    /// Whether the desktop's colour scheme is dark.
+    dark: bool,
 }
 
 impl PpApp {
@@ -199,11 +212,12 @@ impl PpApp {
             leaving: None,
             error: None,
             reading: false,
+            hovering: false,
             selection: Selection::default(),
             browses: Vec::new(),
             downloads: Vec::new(),
             reads: Vec::new(),
-            dark: Cell::new(false),
+            dark: false,
         }
     }
 
@@ -231,18 +245,32 @@ impl PpApp {
 
     /// Opens a project, asking first if the one open has unsaved work.
     pub fn open_project(&mut self, name: String, bytes: Vec<u8>) {
+        self.open_handed(Handed { name, folder: None, bytes });
+    }
+
+    fn open_handed(&mut self, handed: Handed) {
         if self.open.as_ref().is_some_and(Open::unsaved) {
-            self.leaving = Some((name, bytes));
+            self.leaving = Some(handed);
         } else {
-            self.open_now(name, bytes);
+            self.open_now(handed);
         }
     }
 
-    fn open_now(&mut self, name: String, bytes: Vec<u8>) {
+    /// Opens the project at a path, as [`Self::open_project`] does: what a
+    /// window of its own is handed.
+    pub fn open_path(&mut self, path: &Path) {
+        let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+        match std::fs::read(path) {
+            Ok(bytes) => self.open_handed(Handed { name, folder: std::path::absolute(path).ok().and_then(|path| path.parent().map(Path::to_owned)), bytes }),
+            Err(why) => self.error = Some(format!("{name} could not be read: {why}.")),
+        }
+    }
+
+    fn open_now(&mut self, Handed { name, folder, bytes }: Handed) {
         self.stop();
         match Open::new(name.clone(), bytes) {
             Ok(open) => {
-                self.open = Some(open);
+                self.open = Some(Open { folder, ..open });
                 self.error = None;
                 self.canvas.reset();
                 // A place of the project now open, in place of the one the
@@ -351,7 +379,6 @@ impl App for PpApp {
     }
 
     fn build(&self, cx: &BuildCx) -> El {
-        self.dark.set(cx.accessibility().color_scheme == Some(ColorScheme::Dark));
         screens::screen(self, cx)
     }
 
@@ -361,6 +388,18 @@ impl App for PpApp {
                 self.selection = selection;
             }
             return;
+        }
+        match event.kind {
+            UiEventKind::FileHovered => {
+                self.hovering = true;
+                return;
+            }
+            UiEventKind::FileHoverCancelled => {
+                self.hovering = false;
+                return;
+            }
+            UiEventKind::FileDropped => self.hovering = false,
+            _ => {}
         }
         // A project handed over: dropped anywhere, or browsed for.
         if let Some(picked) = Picked::of(&event) {
@@ -373,18 +412,14 @@ impl App for PpApp {
             && let Some(path) = event.path.clone()
         {
             // A window of its own is handed the file's path.
-            let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-            match std::fs::read(&path) {
-                Ok(bytes) => self.open_project(name, bytes),
-                Err(why) => self.error = Some(format!("{name} could not be read: {why}.")),
-            }
+            self.open_path(&path);
             return;
         }
         let Some(key) = event.route().map(str::to_owned) else { return };
         if self.leaving.is_some() {
             if event.is_click_or_activate(screens::DISCARD) {
-                if let Some((name, bytes)) = self.leaving.take() {
-                    self.open_now(name, bytes);
+                if let Some(handed) = self.leaving.take() {
+                    self.open_now(handed);
                 }
             } else if event.is_click_or_activate(screens::STAY) || event.is_hotkey(screens::STAY) || event.is_click_or_activate(screens::LEAVE_DISMISS) {
                 self.leaving = None;
@@ -455,11 +490,15 @@ impl App for PpApp {
     }
 
     fn theme(&self) -> Theme {
-        theme::theme(self.dark.get())
+        theme::theme(self.dark)
     }
 }
 
 impl Hosted for PpApp {
+    fn color_scheme(&mut self, scheme: Option<ColorScheme>) {
+        self.dark = scheme == Some(ColorScheme::Dark);
+    }
+
     fn after_build(&mut self) -> Option<std::time::Duration> {
         // While a search runs, the time it has taken is shown.
         self.running.is_some().then(|| std::time::Duration::from_millis(500))

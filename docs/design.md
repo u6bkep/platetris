@@ -1,6 +1,6 @@
 # Print Packer — Design
 
-Status: **draft 0.9, 2026-12-22**. Every step of section 11 has been
+Status: **draft 0.10, 2026-12-22**. Every step of section 11 has been
 built: reading, shadows, nesting, writing, the command line, the
 browser's search and a first version of the UI. Sections 1, 4 and 6 record
 what the user ruled in conversation on 2026-12-21; section 2 records what
@@ -233,9 +233,10 @@ not depend on that repository.
 
 damascene is taken at the revision fabric-cutting uses (the fork
 `u6bkep/aetna`, `56a1dbb`), so that the copied host fits it. The native
-build uses damascene's own host, `damascene-winit-wgpu`. **[ASSUMED]**
-that host is enough as it is; fabric-cutting never ran natively outside
-its tests.
+build uses damascene's own host, `damascene-winit-wgpu`. It was assumed
+to be enough as it is; the user's first run of it showed otherwise. What it
+lacks is made here, in `pp-ui/src/window/` (section 8, "A window of its
+own").
 
 ### What is not taken
 
@@ -247,7 +248,8 @@ serves it at every path. None of that is here, and four things follow.
 - **Places are in the address's fragment** (`#/bed/2`), since a static file
   server answers only for files that exist.
 - **The build makes a folder**, `dist/`, of the page, its script and its
-  wasm, each named by its content's hash. The toolchain is stable: the
+  wasm, each named by its content's hash, and the last two compressed
+  beside them (section 8, "Built by"). The toolchain is stable: the
   nightly in fabric-cutting was for building the UI inside the server's
   build.
 - **Files stay in the page.** An opened file is read into memory; an
@@ -586,7 +588,9 @@ on this machine, one thread, three tries (2026-12-22). `cargo run -p xtask
   set every time, at 6.5 s in the middle and 40 s to the end; one worker
   found it 8 times of 10, at 5.2 s and 26 s. The set found is worth more
   than the time.
-- The wasm is 1.6 MB, not yet made smaller.
+- The wasm is 1.4 MB, from 1.6 MB before `wasm-opt`. That changes its
+  size, not its speed: the same layouts, found at the same times (oven
+  bed 4, three seeds, each way).
 
 Tried and not kept, on the paper slicer's bed over 10 seeds, three tries
 (run ten at a time, so their times are a little long):
@@ -786,16 +790,45 @@ still open (section 10).
   and a layout found is kept until the bed is filled again. One search
   runs at a time: Fill on another bed stops it. Export gives the project
   with every bed that gained, named `<project> packed.3mf`.
-- **A window of its own has no file chooser**: a project is named when
-  it is started, or dropped on the window, and what Export gives is
-  saved beside the project.
+- **A window of its own** (`src/window/`, native only) does for the app
+  what the browser's host does, and what damascene's native host does not:
+  - *Browse…* opens the desktop's own file chooser, through the `rfd`
+    crate: on Linux the desktop portal's, over D-Bus. It starts in the
+    folder of the project last opened.
+  - *Files dragged onto the window* (`drops.rs`). winit 0.30 reports them
+    on X11, Windows and macOS, and not on Wayland. There a second
+    listener, on winit's own connection to the compositor and with a queue
+    and a thread of its own, is told of drags as well.
+  - *The desktop's colour scheme* (`scheme.rs`): on Linux the desktop
+    portal's `color-scheme`, read at the start (waited for 300 ms at most)
+    and followed as it changes. On Windows and macOS it is not asked yet,
+    and the app is light. `DAMASCENE_COLOR_SCHEME` forces one.
+  - What Export gives is saved beside the project that is open.
+  All of this adds one crate to a Linux build (`rfd`): `wayland-client`
+  and `zbus` were there already, for winit and for accessibility. `rfd`
+  loads the system's libdbus when it is first needed, and turns to
+  `zenity` where that or the portal is missing; with none of them Browse…
+  only says so on stderr.
+- **A file dragged over the window** is answered with "Drop to open", in
+  the browser too; it can be let go anywhere.
+- **The colour scheme is told to the app before a frame**
+  (`Hosted::color_scheme`), as the theme is asked for before the frame is
+  built. An app that learned it while building drew a change one frame
+  late, and with nothing else to draw that frame did not come.
 - **Built by** `cargo run -p xtask -- dist`: the page, its script, the
   worker's script and the wasm into `dist/`, each but the page named by
   its content's hash, and each named relatively, so that the folder is
-  served from anywhere. The wasm is 15.9 MB as built: it is not yet put
-  through `wasm-opt`, nor served compressed. Natively `cargo run -p pp-ui
-  --release -- project.3mf` (the binary is `print-packer-ui`), on
-  `damascene-winit-wgpu`.
+  served from anywhere. As in fabric-cutting's server, the wasm is put
+  through `wasm-opt` (the crate, so there is no tool to install): 15.9 MB
+  becomes 13.6 MB. The script and the wasm are also written compressed
+  beside themselves: the wasm is 4.2 MB with brotli (`.br`) and 5.7 MB with
+  gzip (`.gz`). A static server has to be told to send those: Caddy's
+  `file_server { precompressed br gzip }`, nginx's `brotli_static on` (a
+  module of its own) and `gzip_static on`. gzip is there because a browser
+  asks for brotli only over HTTPS and from localhost. The page shows how
+  much of the wasm has come, counted after decompression. Natively `cargo
+  run -p pp-ui --release -- project.3mf` (the binary is
+  `print-packer-ui`), on `damascene-winit-wgpu`.
 - **Tested** as fabric-cutting's is: the app driven as a host drives it,
   with no window (`tests/common`, `tests/bed.rs`: a project opened, a
   bed filled on a thread, the project exported and read back, the
@@ -807,9 +840,19 @@ still open (section 10).
   `#/bed/4` by its tab, filled it in the worker (24 crosses in 6 s),
   stopped, and exported a project whose fourth bed reads back with 24
   (2026-12-22). This is run by hand; it is not a test.
-- **Not yet seen**: the window of its own, which builds and has not been
-  run on a display; Back and Forward in a browser, and a reload's
-  question, which the host's own tests cover but no run here has shown.
+- **Seen in a window of its own** (2026-12-22), in a headless compositor
+  (sway) with a virtual pointer: a project dragged on from a GTK program
+  was invited, not when dragged off again, and opened when dropped; text
+  was refused, and could be dragged across the window to another program; a
+  source that never delivers its files did not hold up the next drop; a
+  file that is no project was explained; the scheme was
+  followed as it changed, from the real portal. Browse… was run against a
+  stand-in for the portal that answers as it does (cancelled, then a file
+  chosen): the real portal's dialog did not show in that compositor, with
+  or without this app.
+- **Not yet seen**: the real file chooser opened by Browse…; Back and
+  Forward in a browser, and a reload's question, which the host's own
+  tests cover but no run here has shown.
 
 ## 9. Checks
 
@@ -896,6 +939,18 @@ still open (section 10).
   crate or the union changes.
 - **The UI** is linted on every screen, as fabric-cutting's is.
 
+**The window of its own** (`pp-ui/src/window/`) was read by a reviewer
+against the protocol's text and the sources of wlroots, KWin and Mutter
+(2026-12-22). No request it sends is an error, and the two readers of the
+connection do not hold each other up. Found and mended: a drag of anything
+but files ended when it crossed the window under wlroots, as its offer was
+given up while the drag went on; a source that never closed its end
+stopped every later drop; Export went to the folder of a project that had
+been asked for and not opened; the window waited its full 300 ms for a
+portal without the setting. The first two were made to happen, and after
+the change did not. Left: should the desktop portal die with the file
+chooser open, Browse… does nothing until the program is started again.
+
 ## 10. Assumptions and open questions
 
 ### To verify
@@ -905,7 +960,6 @@ still open (section 10).
   (`PartPlate.hpp`, `int m_plate_width`), and `pp-3mf` uses the size as
   the settings give it: a printer whose `printable_area` is not whole
   millimetres would have its plates elsewhere. None seen.
-- damascene's native host is enough as it is (section 3).
 
 ### Open decisions
 
@@ -986,5 +1040,7 @@ Each step ends with something that can be checked.
 | The engine is built without its debug assertions in development too (2026-12-22, after review). | Tests then run the engine that is shipped, and one of its assertions is a guess at how long a descent should take, which ordinary requests exceed. | Leaving them on: 2 of 700 random searches panicked in a development build and none when optimised for release. |
 | No more than 2,000 copies on a bed (2026-12-22). | The engine's tables grow with the square of the count, several of them at once, and the browser has little memory to give. A print bed holds a few hundred parts (544 Ls of 10 mm on a 256 mm bed). | No bound: a dot of a part on a large bed would take the memory before it took the time. |
 | The writer takes nothing out: the first copy of an instance is the instance, moved, and further copies are added after everything else (2026-12-22, after review). | An instance is an object with records in several files; moving it changes one attribute's value, and nothing this tool does not know of is disturbed. What is added goes where a closing tag begins, which is always a sound place. | Writing a changed part's instances all afresh, as the first PrusaSlicer writer did: the comments, strangers and attributes among them were lost, and its line-by-line placing broke files laid out otherwise. Taking Bambu Studio's objects out and writing all anew: every record of an object, in every file, would have to be found and removed. |
+| Drags on Wayland are listened for on winit's own connection, by a listener of this tool's (2026-12-22). | A compositor tells a drag only to the program whose window it is over, on its connection. damascene's host already shares winit's this way to read colours, and it needs no crate that is not there. | Running under XWayland, where winit reports drops: blurred on a scaled display, and a setting the user would have to know of. Waiting for winit 0.31: damascene is on 0.30. Changing damascene: another project's workspace. |
+| The file chooser is `rfd`; the colour scheme is read with `zbus` directly (2026-12-22). | `rfd` adds one crate and works on Windows and macOS too. The scheme is one call and one signal. | `ashpd` for both: 9 crates, a second `zbus` and tokio among them. `dark-light` for the scheme: 2 crates for those two calls; it is the thing to take if Windows and macOS are to follow theirs. |
 | A bed on which the search finds no more than it holds comes out as it went in (2026-12-22). | The output is to be the input with as little changed as can be, and moving a set that already fits changes it for nothing. | Writing the one set where the search happened to lay it: the user's own arrangement lost, and nothing gained. |
 | The slicers' sources are read for the format and nothing is copied from them. | They are AGPL, and the bed grid's rules are in no file. | Working the rules out from sample files alone: three files cannot show the ring order of beds or the legacy layout. |

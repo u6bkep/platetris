@@ -11,7 +11,7 @@
 //        [--dpr D] [--timeout S] [--gpu MODE] [--page-may-fail]
 //        [--platform NAME] [--chrome PATH] [--downloads DIR]
 //        [--throttle MBPS] [--throttle-up MBPS] [--files PATH,...]
-//        [--init JS] [--do STEP]...
+//        [--init JS] [--scheme light|dark] [--do STEP]...
 //   node tools/web_shot.mjs --probe [--gpu MODE] [--chrome PATH]
 //
 // No window opens (headless), and Chrome runs on a profile of its own in a
@@ -74,6 +74,10 @@
 //   eval JS                                        print the expression's value
 //   shot FILE                                      a screenshot now
 //   resize WxH                                     the page's size
+//   scheme light|dark                              the desktop's colour scheme changes
+//   hover X,Y PATH                                 drag a file from outside over the page
+//   unhover                                        and off it again
+//   drop X,Y PATH                                  drag a file from outside and drop it
 //   reload                                         location.reload(), as a user would
 //
 // --platform NAME is the `navigator.platform` the page sees (MacIntel, to
@@ -136,6 +140,7 @@ const throttle = Number(flag("--throttle", "0"));
 const throttleUp = Number(flag("--throttle-up", "0"));
 const files = flag("--files", null)?.split(",").filter(Boolean).map((f) => resolve(f));
 const init = flag("--init", null);
+const scheme = flag("--scheme", null);
 const steps = flags("--do");
 const [url, out] = args;
 const unknown = args.filter((a) => a.startsWith("--"));
@@ -417,6 +422,8 @@ async function main() {
     await send("Page.enable");
     await send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
     if (init) await send("Page.addScriptToEvaluateOnNewDocument", { source: init });
+    const setScheme = (value) => send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value }] });
+    if (scheme) await setScheme(scheme);
     // The page has the focus a window would (the clipboard asks for it).
     await send("Emulation.setFocusEmulationEnabled", { enabled: true });
     // The page's size exactly (the window's would lose some to its frame);
@@ -597,6 +604,20 @@ async function main() {
                 await send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 0, mobile: false });
                 break;
             }
+            case "scheme":
+                await setScheme(rest[0]);
+                break;
+            case "hover":
+            case "drop": {
+                const [x, y] = point(rest[0]);
+                const data = { items: [], files: [resolve(tail.slice(rest[0].length + 1))], dragOperationsMask: 1 };
+                for (const type of ["dragEnter", "dragOver", ...(verb === "drop" ? ["drop"] : [])]) await send("Input.dispatchDragEvent", { type, x, y, data });
+                break;
+            }
+            case "unhover":
+                // DevTools' own dragCancel sends the page nothing.
+                await evaluate('document.getElementById("pp_ui").dispatchEvent(new DragEvent("dragleave", { bubbles: true })), true');
+                break;
             case "reload": {
                 const before = loaded;
                 await evaluate("location.reload(), true");

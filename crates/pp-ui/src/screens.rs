@@ -42,7 +42,12 @@ pub fn screen(app: &PpApp, cx: &BuildCx) -> El {
         (Some(bed), Some(open)) => bed_screen(app, open, bed, cx),
         _ => start(app),
     };
-    overlays(main, [leaving(app)])
+    overlays(main, [leaving(app), app.hovering.then(hovering)])
+}
+
+/// A file is dragged over the window: it can be let go anywhere.
+fn hovering() -> El {
+    overlay([card([row([icon(IconName::Upload).color(tokens::PRIMARY), text("Drop to open").semibold()]).gap(tokens::SPACE_2).align(Align::Center).padding(tokens::SPACE_6).width(Size::Hug).height(Size::Hug)]).width(Size::Hug).height(Size::Hug)]).fill(tokens::OVERLAY_SCRIM)
 }
 
 /// Nothing open: drop a project, or browse for one.
@@ -180,7 +185,7 @@ fn note_text(note: &Note) -> String {
 
 /// The question before unsaved work is left, while one is open.
 fn leaving(app: &PpApp) -> Option<El> {
-    let (name, _) = app.leaving.as_ref()?;
+    let name = &app.leaving.as_ref()?.name;
     Some(dialog(
         LEAVE,
         [

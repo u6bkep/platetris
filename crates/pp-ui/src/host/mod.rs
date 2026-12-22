@@ -37,6 +37,12 @@ pub mod worker;
 /// after each build, and its places, which the browser's history and
 /// address bar follow (`history`).
 pub trait Hosted: App + 'static {
+    /// The desktop's colour scheme: told before the first frame, and again
+    /// whenever it changes, before the frame that follows. (`App::theme` is
+    /// asked for ahead of `App::build`, so an app that learned the scheme
+    /// in its build would draw the change a frame late, and there may be no
+    /// next frame.)
+    fn color_scheme(&mut self, _scheme: Option<damascene_core::ColorScheme>) {}
     /// After each build: the app's own work for the frame (its requests go
     /// out). Returns how soon it wants a frame again, if it waits on time.
     fn after_build(&mut self) -> Option<std::time::Duration> {
@@ -2989,6 +2995,7 @@ mod web_entry {
                     let event_viewport = logical_viewport_of(gfx);
                     if let Some(prefs) = self.pending_a11y_prefs.take() {
                         gfx.renderer.set_accessibility_preferences(prefs);
+                        self.app.color_scheme(prefs.color_scheme);
                     }
                     let clipboard_drained = drain_pending_clipboard_text(
                         &mut self.app,

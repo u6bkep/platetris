@@ -7,3 +7,9 @@ publish.workspace = true
 
 [dependencies]
 wasm-bindgen-cli-support.workspace = true
+# The wasm is optimised (binaryen's wasm-opt, compiled in: no tool to
+# install), and what is large is also written compressed. As fabric-cutting
+# does it (crates/fc-server/build.rs at ba38392).
+wasm-opt = "0.133"
+brotli = "9"
+flate2 = "1"

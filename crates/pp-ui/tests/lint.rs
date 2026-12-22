@@ -21,6 +21,8 @@ fn a_bed_lints_clean_as_it_lies() {
     let Some(mut app) = app_with("oven display mounts.3mf") else { return };
     let mut lints = Lints::default();
     lints.screen("bed as it lies", &mut app);
+    app.hovering = true;
+    lints.screen("bed with a file dragged over", &mut app);
     lints.assert_clean();
 }
 

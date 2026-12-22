@@ -39,3 +39,44 @@ debug-assertions = false
 [profile.dev.package.jagua-rs]
 opt-level = 3
 debug-assertions = false
+
+# damascene's text (glyphs drawn, lines shaped) is some 500 times slower
+# unoptimised: a development build of the window took over 20 s to show.
+# As fabric-cutting's Cargo.toml has it.
+[profile.dev.package.fdsm]
+opt-level = 3
+[profile.dev.package.fdsm-ttf-parser]
+opt-level = 3
+[profile.dev.package.nalgebra]
+opt-level = 3
+[profile.dev.package.simba]
+opt-level = 3
+[profile.dev.package.image]
+opt-level = 3
+[profile.dev.package.ttf-parser]
+opt-level = 3
+[profile.dev.package.cosmic-text]
+opt-level = 3
+[profile.dev.package.swash]
+opt-level = 3
+[profile.dev.package.skrifa]
+opt-level = 3
+[profile.dev.package.zeno]
+opt-level = 3
+[profile.dev.package.fontdb]
+opt-level = 3
+
+# xtask's own work is done by these: the wasm optimised by binaryen (C++,
+# built at this level too) and compressed. Unoptimised, minutes of it.
+[profile.dev.package.wasm-opt]
+opt-level = 3
+[profile.dev.package.wasm-opt-sys]
+opt-level = 3
+[profile.dev.package.brotli]
+opt-level = 3
+[profile.dev.package.brotli-decompressor]
+opt-level = 3
+[profile.dev.package.flate2]
+opt-level = 3
+[profile.dev.package.miniz_oxide]
+opt-level = 3

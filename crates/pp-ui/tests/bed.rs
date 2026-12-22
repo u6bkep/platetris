@@ -7,6 +7,7 @@ mod common;
 use std::time::Duration;
 
 use common::*;
+use damascene_core::prelude::*;
 use pp_nest::Ended;
 use pp_ui::app::Search;
 use pp_ui::host::Hosted;
@@ -144,4 +145,72 @@ fn an_address_for_a_bed_that_is_not_there_opens_what_is() {
     assert_eq!(app.route(), &Route::Bed(0));
     app.navigate(Navigate::To { path: "/bed/2".into(), entry: 6 });
     assert_eq!(app.route(), &Route::Bed(1));
+}
+
+#[test]
+fn the_desktops_scheme_is_drawn_in_the_frame_that_follows_it() {
+    let mut app = app_at("/");
+    let light = app.theme().palette().background;
+    app.color_scheme(Some(damascene_core::ColorScheme::Dark));
+    assert_ne!(app.theme().palette().background, light);
+    app.color_scheme(None);
+    assert_eq!(app.theme().palette().background, light);
+}
+
+#[test]
+fn a_file_dragged_over_the_window_is_invited_and_opens_when_dropped() {
+    let mut app = app_at("/");
+    let file = |kind, path: Option<std::path::PathBuf>| {
+        let mut event = UiEvent::synthetic_click("");
+        (event.kind, event.key, event.path) = (kind, None, path);
+        event
+    };
+    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../examples/oven display mounts.3mf");
+    let invited = |app: &mut pp_ui::PpApp| words(&frame(app, WINDOWS[0])).contains("Drop to open");
+    app.on_event(file(UiEventKind::FileHovered, Some(path.clone())), &EventCx::default());
+    assert!(invited(&mut app));
+    app.on_event(file(UiEventKind::FileHoverCancelled, None), &EventCx::default());
+    assert!(!invited(&mut app));
+    if sample("oven display mounts.3mf").is_none() {
+        return;
+    }
+    app.on_event(file(UiEventKind::FileHovered, Some(path.clone())), &EventCx::default());
+    app.on_event(file(UiEventKind::FileDropped, Some(path)), &EventCx::default());
+    assert!(!invited(&mut app));
+    assert_eq!(app.route(), &Route::Bed(0));
+}
+
+#[test]
+fn the_folder_is_that_of_the_project_open_not_of_one_asked_for() {
+    let Some(bytes) = sample("oven display mounts.3mf") else { return };
+    let folder = std::env::temp_dir().join(format!("pp-ui-folder-{}", std::process::id()));
+    let (one, other) = (folder.join("one"), folder.join("other"));
+    for (dir, name, bytes) in [(&one, "a.3mf", &bytes[..]), (&other, "b.3mf", &bytes[..]), (&other, "bad.3mf", b"no project")] {
+        std::fs::create_dir_all(dir).unwrap();
+        std::fs::write(dir.join(name), bytes).unwrap();
+    }
+    let mut app = app_at("/");
+    let at = |app: &pp_ui::PpApp| app.open.as_ref().and_then(|open| open.folder.clone());
+    app.open_path(&one.join("a.3mf"));
+    assert_eq!(at(&app).as_ref(), Some(&one));
+    // One that does not open.
+    app.open_path(&other.join("bad.3mf"));
+    assert_eq!(at(&app).as_ref(), Some(&one));
+    // One turned down for what was found.
+    click(&mut app, "beds:tab:4");
+    click(&mut app, screens::FILL);
+    let began = std::time::Instant::now();
+    while !app.unsaved() {
+        assert!(began.elapsed() < Duration::from_secs(60));
+        std::thread::sleep(Duration::from_millis(20));
+        frame(&mut app, WINDOWS[0]);
+    }
+    app.open_path(&other.join("b.3mf"));
+    click(&mut app, screens::STAY);
+    assert_eq!(at(&app).as_ref(), Some(&one));
+    // And one taken.
+    app.open_path(&other.join("b.3mf"));
+    click(&mut app, screens::DISCARD);
+    assert_eq!(at(&app).as_ref(), Some(&other));
+    std::fs::remove_dir_all(&folder).unwrap();
 }

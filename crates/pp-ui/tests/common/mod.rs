@@ -131,15 +131,15 @@ pub struct Lints {
 
 impl Lints {
     /// Lints what `app` shows now, in every window: each laid out three
-    /// times, as a host does (the first tells the app the scheme and the
-    /// canvas its size, the next are drawn for them). With `PP_UI_REVIEW`
+    /// times, as a host does (the first tells the canvas its size, the next
+    /// are drawn for it). With `PP_UI_REVIEW`
     /// set, each window's bundle (an SVG, the tree and the lint) is
     /// written under `target/pp-ui-review/`.
     pub fn screen(&mut self, what: &str, app: &mut PpApp) {
         self.screens += 1;
         for (scheme, size) in [ColorScheme::Light, ColorScheme::Dark].into_iter().flat_map(|s| WINDOWS.map(|w| (s, w))) {
             let mut core = settled();
-            core.set_accessibility_preferences(damascene_core::AccessibilityPreferences { color_scheme: Some(scheme), ..Default::default() });
+            app.color_scheme(Some(scheme));
             lay_out(&mut core, app, size);
             lay_out(&mut core, app, size);
             let mut tree = lay_out(&mut core, app, size);

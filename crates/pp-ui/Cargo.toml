@@ -23,6 +23,18 @@ web-time = "1"
 # The window of its own.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 damascene-winit-wgpu.workspace = true
+winit.workspace = true
+# Browse…: the desktop's own file chooser. On Linux the desktop portal's,
+# reached through the system's libdbus, which rfd loads when it is first
+# needed, or else `zenity`; none of rfd's GTK is built.
+rfd = "0.18"
+pollster = "1"
+
+# What damascene's host does not do on Linux (src/window/). Both are in its
+# own tree already: winit's Wayland, and the accessibility bus's D-Bus.
+[target.'cfg(target_os = "linux")'.dependencies]
+wayland-client = { version = "0.31", features = ["system"] }
+zbus = "5"
 
 # The browser host (src/host, damascene-web's own by way of fabric-cutting).
 [target.'cfg(target_arch = "wasm32")'.dependencies]
