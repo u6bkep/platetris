@@ -826,7 +826,10 @@ still open (section 10).
   `file_server { precompressed br gzip }`, nginx's `brotli_static on` (a
   module of its own) and `gzip_static on`. gzip is there because a browser
   asks for brotli only over HTTPS and from localhost. The page shows how
-  much of the wasm has come, counted after decompression. Natively `cargo
+  much of the wasm has come, counted after decompression.
+  `.github/workflows/pages.yml` builds it on every push to `main` and
+  publishes it to GitHub Pages, which cannot be told to send the
+  compressed files and compresses as it sees fit. Natively `cargo
   run -p pp-ui --release -- project.3mf` (the binary is
   `print-packer-ui`), on `damascene-winit-wgpu`.
 - **Tested** as fabric-cutting's is: the app driven as a host drives it,
