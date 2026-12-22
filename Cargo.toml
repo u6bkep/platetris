@@ -1,0 +1,10 @@
+# No crate exists yet: docs/design.md section 3 lists the ones planned, and
+# section 11 the order they are built in.
+[workspace]
+resolver = "3"
+members = []
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false

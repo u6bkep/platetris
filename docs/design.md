@@ -1,0 +1,478 @@
+# Print Packer — Design
+
+Status: **draft 0.2, 2026-12-21**. Nothing is implemented: the repository
+holds this document and an empty cargo workspace. Sections 1, 4 and 6 record
+what the user ruled in conversation on 2026-12-21; section 2 records what
+was read from real files and from the slicers' sources. Items tagged
+**[ASSUMED]** rest on something not yet verified; items tagged **[OPEN]**
+need a decision. Section 10 collects both.
+
+## 1. Purpose
+
+A person has a project file from a slicer with a few parts laid out on a
+bed, and wants to print as many of them as one bed holds. Slicers arrange
+parts quickly and loosely, by bounding shape. This tool reads the project,
+works out each part's true outline on the bed, finds how many copies fit
+when they are nested properly, and writes the project back with the copies
+placed, for the slicer to open and slice.
+
+### In scope for v1
+
+- Reading a 3MF project saved by PrusaSlicer, or by Bambu Studio and its
+  relatives (OrcaSlicer): the meshes, where each sits, which bed it is on,
+  and the bed's size.
+- A part's **shadow**: the outline of the part as it lies on the bed, seen
+  from above (section 5).
+- Nesting each bed on its own, to the largest number of copies of what was
+  on it (section 4, "What the user asks for").
+- Writing a 3MF the same slicer opens, with everything the tool did not
+  need to change left as it was (section 7).
+- One application, built two ways: for a browser, served as static files
+  with no server of its own, and as a native program.
+- A 2D view of each bed with its parts.
+
+### Out of scope for v1
+
+- A 3D view.
+- Nesting in 3D: one part under another's overhang. Shadows never overlap.
+- Printing one object at a time (`complete_objects`, "by object"): there
+  the limit is the print head's clearance, not the shadow. The tool says so
+  and does not nest such a project (section 6).
+- Placing anything inside a part's hole (section 6, "What the engine cannot
+  do").
+- Beds that are not rectangles, the wipe tower, and areas of the bed the
+  printer keeps for itself (section 10).
+- Slicing, or anything else the slicer does.
+- Keeping an opened project across a reload of the page. The page asks
+  before work is lost (section 8).
+
+## 2. What we know about the inputs
+
+### Sample files
+
+In `print-packer/examples/`, outside the repository:
+
+| File | Written by | What it holds |
+|---|---|---|
+| `oven display mounts.3mf` | PrusaSlicer 2.9.7 | Four beds of an Original Prusa XL (360 × 360). Two parts: A (3,500 triangles, 12 instances) and B (6,166 triangles, 3 instances). Three beds hold 3 of A and 1 of B; the fourth holds 3 of A. |
+| `paper_slicer_v2d_body.3mf` | PrusaSlicer 2.9.7 | One bed: a body (100,938 triangles) and a cover (70,052), one of each. |
+| `paper_slicer_v2d_body_bambu.3mf` | Bambu Studio 02.08.02.60 | The same two parts on a Bambu Lab A1 (256 × 256). Plate 1: four bodies and four covers. Plate 2: one of each. |
+
+The slicers' sources, for the rules the files do not state, are in
+`print-packer/references/` (sparse checkouts: PrusaSlicer at tag
+`version_2.9.7`, BambuStudio at `9d78c04`). They are AGPL: they are read
+for what the format is, and no code is taken from them.
+
+### What a 3MF is
+
+A zip archive. `3D/3dmodel.model` is XML: `<resources>` holds `<object>`s,
+each a `<mesh>` (vertices and triangles) or a list of `<component>`s
+naming other objects with a transform; `<build>` holds `<item>`s, each an
+object placed in the world with a transform. A transform is twelve numbers,
+a 3 × 3 matrix by rows then a translation, applied to row vectors. The
+model's `unit` attribute gives the length unit; every sample says
+`millimeter`. Each slicer adds files of its own under `Metadata/`.
+
+### PrusaSlicer
+
+- **One model file.** Every mesh is inline in `3D/3dmodel.model` (13.7 MB
+  for the paper slicer).
+- **Instances are objects.** A part with n instances is its mesh object
+  followed by n − 1 objects that each hold one `<component objectid=…/>`
+  naming the mesh object; each of the n has a build item. In `oven display
+  mounts.3mf`, object 1 is part A's mesh and objects 2 to 12 point at it;
+  object 13 is part B's and 14, 15 point at it.
+- **`Metadata/Slic3r_PE_model.config`** has one `<object>` per part, under
+  the mesh object's id, with `instances_count` and the part's volumes
+  (`volume_type`: `ModelPart` for what is printed).
+- **`Metadata/Slic3r_PE.config`** is the print, filament and printer
+  settings as `; key = value` lines. The bed is `bed_shape`, a polygon
+  (`0x0,360x0,360x360,0x360`). Also read: `complete_objects`, `brim_width`,
+  `skirts`, `skirt_distance`, `wipe_tower`.
+- **Beds are positions, and nothing else.** No file says which bed an
+  instance is on. Bed i is the bed moved by a whole number of strides in X
+  and Y, and an instance is on the bed it lies over
+  (`references/PrusaSlicer/src/libslic3r/MultipleBeds.cpp`):
+  - the stride is the bed's size plus a gap of `min(100, 0.3 × the bed's
+    diagonal)` millimetres: 460 for the XL, which the sample's positions
+    bear out (items at x = 286 and x = 746);
+  - bed indices fill a growing square: 0 is (0, 0), 1 is (1, 0), 2 is
+    (0, 1), 3 is (1, 1), then the next ring (`index2grid_coords`);
+  - projects from before 2.9.0 lie in one row with a gap of 0.2 × the
+    bed's width (`m_legacy_layout`). **[ASSUMED]** v1 reads only the
+    current layout and says so when a file is older.
+- **`Metadata/Prusa_Slicer_wipe_tower_information.xml`** has one line per
+  bed with the wipe tower's place on it. In the samples it is the only
+  place the number of beds shows.
+- **Which bed an instance is on**
+  (`references/PrusaSlicer/src/libslic3r/BuildVolume.cpp`,
+  `volume_state_bbox`): the first bed, in index order, whose rectangle the
+  instance's bounding box touches. The beds looked at are those in use and
+  the one after them, so a part far from every used bed is on none. There
+  are at most 9 beds.
+
+### Bambu Studio and OrcaSlicer
+
+- **Meshes are in files of their own**, `3D/Objects/object_N.model`. The
+  main model's objects are lists of components with a `p:path` to the file
+  and the mesh's id in it. Copies of a part are separate objects naming the
+  same mesh: in the sample, objects 2, 3, 4, 5 and 11 all name object 1 of
+  `object_1.model`. (The sample also carries `object_N.model` files with
+  no mesh in them, left from the copies.)
+- **`Metadata/model_settings.config`** has an `<object>` per object, with
+  its name and `<part>`s (`subtype`: `normal_part` for what is printed).
+- **Plates are stated.** The same file has a `<plate>` per plate, with
+  `plater_id` and a `<model_instance>` per instance on it (`object_id`,
+  `instance_id`, `identify_id`). It ends with an `<assemble>` list of every
+  object's place in the assembly view. On reading, a plate keeps one
+  instance per object (`references/BambuStudio/src/libslic3r/Format/bbs_3mf.cpp`,
+  `obj_inst_map`, keyed by the object's id): a copy has to be an object of
+  its own, as the sample's are.
+- **Plates also have positions.** Plate i (from 0) is at column `i mod
+  cols`, row `i div cols`, where `cols` is the square root of the number of
+  plates, rounded up; its origin is `(col × 1.2 × width, −row × 1.2 ×
+  depth)` (`references/BambuStudio/src/slic3r/GUI/PartPlate.cpp`,
+  `compute_shape_position`). The sample bears it out: plate 2's body is at
+  x = 479.2 on a 256 bed.
+- **`Metadata/project_settings.config`** is JSON. The bed is
+  `printable_area` (`["0x0","256x0","256x256","0x256"]`). Also read:
+  `print_sequence` (`by layer` or `by object`), `brim_width`, `skirt_loops`,
+  `skirt_distance`, `bed_exclude_area`, `enable_prime_tower`.
+- **What goes stale** when instances move: `Metadata/plate_N.json` (each
+  object's bounding box), the thumbnails (`plate_N.png`, `top_N.png`,
+  `pick_N.png` and the rest), `Metadata/cut_information.xml` (a line per
+  object) and, in a sliced project, the G-code.
+
+## 3. Architecture
+
+```
+ 3MF ──► read ──► project ──► shadow ──► nest (per bed) ──► placements ──► write ──► 3MF
+          │        (section 4)  (5)        (6)                              (7)
+          └──────────── every archive entry, kept as it came ───────────────┘
+```
+
+The seam is the **project** (section 4): beds, parts, instances and a bed's
+size, the same for both slicers. Reading and writing know the two formats;
+shadows, nesting and the UI know only the project.
+
+### Repository layout
+
+```
+print-packer/
+  main/                 git repository, main branch
+  <branch>/             git worktrees, siblings of main, named for their branch
+  examples/             sample 3MF files, not under version control
+  references/           other people's repositories, checked out to read
+```
+
+```
+main/
+  Cargo.toml            workspace
+  crates/
+    pp-model/           the project's types; no I/O
+    pp-3mf/             reading and writing both slicers' 3MF
+    pp-shadow/          a mesh, placed, to its outline on the bed
+    pp-nest/            the fixed-bed search and the engine adapter
+    pp-cli/             the whole path from a file to a file, on the command line
+    pp-ui/              the damascene application, its browser host and native entry
+  docs/design.md
+```
+
+None of the crates exists yet. Tests that need the sample files read
+`print-packer/examples/` and are skipped when it is absent.
+
+`pp-cli` was not asked for. It is here because the path from a file to a
+file can be built, measured and checked in the slicers before there is a
+UI, and stays useful afterwards. Put to the user on 2026-12-21 and not
+objected to.
+
+### What is taken from fabric-cutting
+
+By copying, at fabric-cutting's `ba38392`: this tool stands alone and does
+not depend on that repository.
+
+- `fc-ui/src/host/`: the browser host (itself damascene-web, copied), with
+  the browser's history following the app's, and files dropped or browsed.
+- `fc-ui/src/pages/cutting/canvas.rs`: the view box, zoom about the
+  pointer, pan, hit testing against outlines, the scene as one vector
+  asset. The roll, the sheets and the labels are left behind.
+- `fc-ui/src/{nav,route,leave,notice,theme}.rs` in shape: an app history,
+  places parsed in one module, the question before unsaved work is left.
+- `fc-ui/tests/common` and `tests/lint.rs`: the app driven as the host
+  drives it, and every screen linted.
+- `tools/web_shot.mjs`: headless Chrome, for looking at the browser build.
+- `fc-nest/src/lib.rs` in shape: the engine behind one interface, the
+  watcher, the edge margin got by giving the engine a larger strip.
+
+damascene is taken at the revision fabric-cutting uses (the fork
+`u6bkep/aetna`, `56a1dbb`), so that the copied host fits it. The native
+build uses damascene's own host, `damascene-winit-wgpu`. **[ASSUMED]**
+that host is enough as it is; fabric-cutting never ran natively outside
+its tests.
+
+### What is not taken
+
+fabric-cutting has a server: it nests, keeps the data, builds the UI and
+serves it at every path. None of that is here, and four things follow.
+
+- **The search runs beside the UI**, on a thread natively and in a Web
+  Worker in the browser, behind one interface (section 8).
+- **Places are in the address's fragment** (`#/bed/2`), since a static file
+  server answers only for files that exist.
+- **The build makes a folder**, `dist/`, of the page, its script and its
+  wasm, each named by its content's hash. The toolchain is stable: the
+  nightly in fabric-cutting was for building the UI inside the server's
+  build.
+- **Files stay in the page.** An opened file is read into memory; an
+  exported one is handed to the browser as a download from memory.
+
+## 4. The project
+
+### What the user asks for
+
+Ruled 2026-12-21.
+
+- **Each bed is its own job.** What is on a bed is a **set**. The tool
+  finds the largest k for which k sets fit on the bed, and the output bed
+  holds those k sets.
+- **A bed with several parts states a ratio.** Three of A and one of B on a
+  bed means the output holds 3k of A and k of B.
+- **Parts on different beds are unrelated.** Each bed is filled with its
+  own set; nothing moves between beds. Putting parts on separate beds is
+  how the user says their ratio does not matter.
+- **Every copy is placed on its own.** A set is a count, not a group that
+  moves together.
+
+So `oven display mounts.3mf` is four jobs, three of them "as many (3 A + 1 B)
+as fit" and one "as many (3 A) as fit".
+
+### Types
+
+- **Project**: which slicer wrote it, the bed, the settings the tool reads
+  (section 6, "Spacing"), the beds, and the archive it came from.
+- **Bed** (a "plate" in Bambu Studio): its index, its origin in the
+  slicer's world, the instances on it.
+- **Instance**: a mesh, or several, with the transform that places it in
+  the world.
+- **Part**: instances are the same part when they name the same meshes and
+  their transforms differ only by a turn about Z and a move. The same mesh
+  lying flat and standing on end is two parts: they have different shadows.
+  A bed's set is its count of instances by part.
+- **Placement**: a part, a turn about Z and a position on the bed. A
+  placement and one source instance of the part give the new instance's
+  transform; its height above the bed is the source's.
+
+## 5. Shadows
+
+A part's shadow is the union of its triangles, each moved by the
+instance's transform and dropped onto the XY plane. Two parts whose shadows
+do not overlap cannot touch when the printer prints layer by layer.
+
+- **What counts.** The volumes that are printed (`ModelPart`,
+  `normal_part`). Modifiers, support blockers and enforcers, and negative
+  volumes are left out. Leaving a negative volume out makes the shadow no
+  smaller than the truth.
+- **Holes are filled.** The engine takes no holes (section 6), so the
+  shadow is its outer boundary.
+- **Simplified outward.** The outline is reduced to fewer points within a
+  tolerance, never cutting inside the true shadow.
+- **A part in several pieces** (one object whose volumes do not touch in
+  the shadow) has more than one outer boundary. The engine is given their
+  convex hull, which wastes the space between them (ruled 2026-12-21, a
+  compromise for v1).
+- **How.** **[ASSUMED]** a polygon boolean crate (`i_overlay`, or `geo`
+  over it, which jagua-rs already brings) unions a hundred thousand
+  triangles in well under a second, natively and in wasm. To be measured on
+  the paper slicer's body before it is settled.
+
+The shadow is of the mesh alone. What the slicer adds around a part is
+covered by spacing (section 6).
+
+## 6. Nesting
+
+### The problem
+
+Given a bed, a set, a spacing and the turns allowed, find the largest k and
+a place for each of the k sets' copies so that no two shadows come within
+the spacing of each other and none leaves the bed.
+
+### Engine
+
+`sparrow` on `jagua-rs`, as in fabric-cutting, at the revision pinned there
+(`6186a79`, 2026-11-27) to begin with. sparrow is MIT, jagua-rs MPL-2.0.
+
+sparrow solves strip packing: a fixed set of items, a strip of fixed width,
+the least length. That is not this problem, but its method is a series of
+the question this problem asks: with the container fixed and the items
+overlapping, can they be moved apart? (`Separator::separate`.) Its own loop
+shortens the strip each time the answer is yes. Ours keeps the strip at the
+bed's size and adds a set each time the answer is yes.
+
+- **The loop.** Start from a k known to fit. Add a set, its copies put
+  where they overlap least. Separate. If the copies come apart, that is a
+  layout for k + 1: report it and go on. If they do not, within the tries
+  and time allowed, k is the answer.
+- **Reported as found.** Every k that fits is given to the UI with its
+  layout as soon as it is found, so stopping at any moment keeps the best
+  so far.
+- **An upper bound** is the bed's area over the set's area; the search
+  stops there.
+- **[ASSUMED]** this can be built on sparrow's public parts (`LBFBuilder`,
+  `Separator`, `exploration_phase`) without a fork. They have been read,
+  not used. Where it starts (from one set, or from a first guess by area)
+  and how long it tries before giving up are for experiment.
+- **[ASSUMED]** single-threaded wasm is fast enough to be worth using in a
+  browser. sparrow's own site runs it there. To be measured on the samples.
+
+### Spacing, margin and turns
+
+- **Spacing** between parts and **margin** to the bed's edge are the
+  user's, in millimetres. The first value offered comes from the project:
+  the brim's width and the skirt's distance where they are on, or a small
+  fixed gap (ruled 2026-12-21). The exact rule is set when `pp-nest` is
+  built.
+- **Turns.** A part may turn about Z only. The user chooses per job: any
+  angle, quarter turns, or none (as placed). Turning a part changes where
+  its seams fall and how the cooling meets it, which is why none is
+  offered.
+
+### What the engine cannot do
+
+- **Holes.** jagua-rs 2.0.0 refuses an item with a hole
+  (`io/import.rs:76`). Nothing is nested inside a ring.
+- **Containers.** The strip is a rectangle. A bed of another shape, a wipe
+  tower or an area the printer keeps cannot be given to it as they are.
+  v1 nests as if the bed's whole rectangle were free, and warns when the
+  project has a tower or a kept area (ruled 2026-12-21, a compromise for
+  v1).
+
+### What is refused
+
+A project set to print one object at a time is not nested: the shadows are
+not what limits it. The tool says why.
+
+### Deferred: a lattice to start from
+
+The copies are of a few shapes, which a general nester makes nothing of.
+Copies of one shape laid in a lattice are found at once and look orderly.
+From the literature, not measured here: they are dense when hundreds fit,
+and waste the edges when a handful fit. A mixed set does not tile simply. A lattice could give the loop its starting
+k. Not built until the loop has been measured without it (section 12).
+
+## 7. Export
+
+The output is the input archive with as little changed as can be.
+
+- **Entries are copied through** as their compressed bytes, not unpacked
+  and packed again: everything the tool does not understand comes out as
+  it went in.
+- **What is rewritten**: the build items and the objects that stand for
+  instances, in `3D/3dmodel.model`; and the slicer's own record of them
+  (`instances_count` in PrusaSlicer's model config; the `<object>`s and each
+  plate's `<model_instance>`s in Bambu's). The XML is edited where it must
+  change and otherwise passed through, attributes and unknown elements
+  included.
+- **Meshes are never written again.** A new instance names the mesh that
+  is already there.
+- **A bed's place.** A placement on bed i is moved by that bed's origin
+  (section 2) to give the instance's place in the slicer's world.
+- **Beds not nested** come out as they went in.
+- **[ASSUMED]** what goes stale (section 2) can be left out and each
+  slicer makes it again: the thumbnails, `plate_N.json`, the G-code of a
+  sliced project. And that Bambu Studio accepts new objects without lines
+  in `<assemble>` and `cut_information.xml`, and with `identify_id`s of our
+  choosing. To be found out by opening what we write (section 9).
+- **[ASSUMED]** PrusaSlicer reads several build items naming one mesh
+  object as that part's instances, whichever way they are written.
+
+## 8. User interface
+
+One application, 2D. Its design is not settled; this is what is fixed.
+
+- **Places**: nothing open (drop a file, or browse for one), and a bed of
+  the open project (`#/bed/{n}`). The browser's Back and Forward move
+  between them.
+- **The view** is the bed drawn to scale, origin at the bottom left as the
+  slicers show it, with each part's shadow in its part's colour. Zoom, pan
+  and picking are fabric-cutting's canvas.
+- **The search** is started and stopped by the user, and the view follows
+  it: each larger layout is shown as it is found, with its count.
+- **One interface to the search**, two makings of it: a thread natively, a
+  Web Worker in the browser running the same wasm. The worker is busy
+  while it searches and cannot be told to stop, so Stop ends the worker;
+  nothing is lost, since every layout found has already been sent. Wasm
+  threads are not used: they need response headers a static host may not
+  be able to set.
+- **Unsaved work** is a layout found and not exported. The app asks before
+  it is left, whether by a move within the app, by opening another file, or
+  by closing or reloading the page (ruled 2026-12-21: an opened project is
+  not kept across a reload, and the page asks first).
+
+## 9. Checks
+
+- **The slicers are the judges of what we write.** PrusaSlicer 2.9.7 and
+  OrcaSlicer 2.4.2 are installed here. A written file passes when the
+  slicer opens it, shows the instances where we put them on the beds we
+  meant, and slices it. **[ASSUMED]** enough of this can be done from
+  their command lines to run it as a test; otherwise by hand, once per
+  format change. Bambu Studio wrote the sample but is not installed.
+- **Reading** is checked against the samples: the counts in section 2.
+- **A file written and read again** gives the project that was written.
+- **A layout** is checked apart from the engine: no two shadows nearer
+  than the spacing, none over the bed's edge.
+- **Shadows** are written as SVG to be looked at, and their extents
+  compared with the bounding boxes Bambu Studio recorded in `plate_1.json`.
+- **The UI** is linted on every screen, as fabric-cutting's is.
+
+## 10. Assumptions and open questions
+
+### To verify
+
+- Polygon union is fast enough on a hundred thousand triangles (section 5).
+- The fixed-bed loop builds on sparrow's public parts (section 6).
+- Single-threaded wasm is fast enough (section 6).
+- What each slicer accepts of what we write (section 7).
+- The slicers can be driven from the command line as a test (section 9).
+- damascene's native host is enough as it is (section 3).
+
+### Open decisions
+
+- **The wipe tower and the printer's own areas, after v1.** A
+  multi-material print has a tower on each bed, and some printers keep a
+  corner (`bed_exclude_area`). Giving the engine fixed obstacles is the
+  proper answer and is not looked into.
+- **Beds that are not rectangles.** v1 refuses them, or nests in the
+  largest rectangle inside.
+- **PrusaSlicer projects from before 2.9.0** (section 2).
+- **A bed the user wants left alone.** Presumably a tick per bed.
+- **What the UI looks like** beyond section 8.
+
+## 11. Order of work
+
+Each step ends with something that can be checked.
+
+1. `pp-model` and `pp-3mf` reading: both formats to a project. Checked
+   against the samples.
+2. `pp-shadow`. Checked by eye as SVG, and timed.
+3. `pp-nest`: the fixed-bed loop. Run natively on the samples; counts and
+   times recorded here.
+4. `pp-3mf` writing, and `pp-cli` joining the four. Checked by opening the
+   output in the slicers.
+5. The search built for wasm, single-threaded, and timed.
+6. `pp-ui`: the host and canvas brought over, the search behind its
+   interface, then the screens.
+
+## 12. Decision log
+
+| Decision | Because | Rejected |
+|---|---|---|
+| A part's outline is its shadow: every triangle dropped onto the bed (2026-12-21, the user's ruling). | Shadows that do not overlap cannot collide when printing by layer, whatever the parts' shapes above the bed. | A slice of the mesh at the bed: a part that widens as it rises would be given too little room. |
+| Each bed is nested on its own; a bed's contents state a ratio; beds are unrelated (2026-12-21, the user's ruling). | The slicer's own beds are where a user already says what goes together. | A separate place in the tool to state quantities or ratios: a second thing to learn, and not in the file. |
+| The engine is sparrow on jagua-rs, driven by a loop of our own that fixes the bed and adds sets (2026-12-21). | sparrow's method is already a series of "can these be separated in this container", which is this problem's question; it is Rust, runs in a browser, and fabric-cutting has used it. | sparrow as a black box, searching over k with a full strip-packing run for each: every probe starts again and shortens a strip nobody needs shortened. PackingSolver: C++, hard to join to a Rust wasm app, no measure of it against sparrow found. jagua-rs's own bin packing: its only optimiser is a reference left-bottom fill. libnest2d, as the slicers use: built for speed over density. SVGnest and Deepnest: less dense, fixed turns only (from memory, not measured). |
+| A lattice of copies is not built first (2026-12-21). | It wastes the edges at the counts a print bed usually holds, and a mixed set does not tile simply; whether it helps as a start is a question for measurement. | Building it first: it would be the tool's first answer to the cases it is worst at. |
+| The output is the input archive with only the instances' records rewritten. | "Metadata intact" then holds for everything, including what this tool has never heard of. | Reading the project into our own model and writing a fresh 3MF from it: whatever the model lacks is lost, silently. |
+| No server; places in the address's fragment; the search in a worker. | The tool is to be served as static files. | Paths as places, as fabric-cutting has: they need a server that answers every path with the page. Wasm threads for the search: they need response headers a static host may not set. |
+| An opened project is not kept across a reload; the page asks before work is lost (2026-12-21, the user's ruling). | Opening the file again is cheap, and the question covers the costly case. | Keeping the file in the browser's storage: more to build, and a stale copy to explain. |
+| fabric-cutting's code is copied, not depended on. | This tool stands alone, and that repository is another project's. | A shared crate: neither project is settled enough to share a host or a canvas. |
+| v1 nests on the bed's whole rectangle and warns of a wipe tower or a kept area; a part in several pieces is given to the engine as its convex hull; the first spacing offered comes from the brim and skirt (2026-12-21, the user's ruling on three compromises). | Each is the simple thing that is never wrong by overlap, only by waste or by a warning the user can act on. | Fixed obstacles in the engine, and items of several pieces: both need work in or around the engine that v1 can be judged without. |
+| The slicers' sources are read for the format and nothing is copied from them. | They are AGPL, and the bed grid's rules are in no file. | Working the rules out from sample files alone: three files cannot show the ring order of beds or the legacy layout. |

@@ -1,0 +1,8 @@
+# Stable is enough: nothing here needs cargo's artifact dependencies, which
+# is what fabric-cutting's nightly was for. Pinned so every checkout builds
+# alike; move it forward on purpose, with the workspace's tests.
+[toolchain]
+channel = "1.96.0"
+components = ["rustfmt", "clippy"]
+targets = ["wasm32-unknown-unknown"]
+profile = "minimal"
