@@ -1,10 +1,14 @@
-# No crate exists yet: docs/design.md section 3 lists the ones planned, and
-# section 11 the order they are built in.
+# docs/design.md section 3 lists the crates planned, and section 11 the
+# order they are built in.
 [workspace]
 resolver = "3"
-members = []
+members = ["crates/pp-model", "crates/pp-3mf"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
 publish = false
+
+[workspace.dependencies]
+pp-model = { path = "crates/pp-model" }
+pp-3mf = { path = "crates/pp-3mf" }

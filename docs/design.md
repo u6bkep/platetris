@@ -1,7 +1,7 @@
 # Print Packer — Design
 
-Status: **draft 0.2, 2026-12-21**. Nothing is implemented: the repository
-holds this document and an empty cargo workspace. Sections 1, 4 and 6 record
+Status: **draft 0.4, 2026-12-22**. Reading is implemented (`pp-model`,
+`pp-3mf`: step 1 of section 11); nothing else is. Sections 1, 4 and 6 record
 what the user ruled in conversation on 2026-12-21; section 2 records what
 was read from real files and from the slicers' sources. Items tagged
 **[ASSUMED]** rest on something not yet verified; items tagged **[OPEN]**
@@ -71,7 +71,8 @@ naming other objects with a transform; `<build>` holds `<item>`s, each an
 object placed in the world with a transform. A transform is twelve numbers,
 a 3 × 3 matrix by rows then a translation, applied to row vectors. The
 model's `unit` attribute gives the length unit; every sample says
-`millimeter`. Each slicer adds files of its own under `Metadata/`.
+`millimeter`, and a model in another unit is refused. Each slicer adds
+files of its own under `Metadata/`.
 
 ### PrusaSlicer
 
@@ -99,17 +100,25 @@ model's `unit` attribute gives the length unit; every sample says
   - bed indices fill a growing square: 0 is (0, 0), 1 is (1, 0), 2 is
     (0, 1), 3 is (1, 1), then the next ring (`index2grid_coords`);
   - projects from before 2.9.0 lie in one row with a gap of 0.2 × the
-    bed's width (`m_legacy_layout`). **[ASSUMED]** v1 reads only the
-    current layout and says so when a file is older.
+    bed's width (`m_legacy_layout`), and the slicer moves their instances
+    to the grid as it loads them. It knows them by the model's
+    `Application` metadata (`PrusaSlicer-2.8.1`). v1 refuses such a
+    project and asks for it to be saved again by a current PrusaSlicer.
 - **`Metadata/Prusa_Slicer_wipe_tower_information.xml`** has one line per
   bed with the wipe tower's place on it. In the samples it is the only
   place the number of beds shows.
-- **Which bed an instance is on**
-  (`references/PrusaSlicer/src/libslic3r/BuildVolume.cpp`,
-  `volume_state_bbox`): the first bed, in index order, whose rectangle the
-  instance's bounding box touches. The beds looked at are those in use and
-  the one after them, so a part far from every used bed is on none. There
-  are at most 9 beds.
+- **Which bed an instance is on**, as the slicer works it out when it
+  loads a project (`MultipleBeds::update_shown_beds`;
+  `ModelObject::update_instances_print_volume_state` in `Model.cpp`;
+  `BuildVolume::object_state`). A printed volume is on the first bed, in
+  index order, that has one of its vertices over it (within 0.0001 mm, and
+  not counting vertices under the bed's surface). An instance is on the bed
+  of the first of its printed volumes that is on one. All 9 beds there can
+  be are looked at, and the project has the beds up to the last one used:
+  a bed between two used ones is there, empty. An instance over no bed is
+  on none. `pp-3mf` does the same, but for two things: the slicer also
+  counts the point where an edge passes down through the bed's surface,
+  and for a bed that is not a rectangle it tests the bed's own shape.
 
 ### Bambu Studio and OrcaSlicer
 
@@ -127,7 +136,15 @@ model's `unit` attribute gives the length unit; every sample says
   object's place in the assembly view. On reading, a plate keeps one
   instance per object (`references/BambuStudio/src/libslic3r/Format/bbs_3mf.cpp`,
   `obj_inst_map`, keyed by the object's id): a copy has to be an object of
-  its own, as the sample's are.
+  its own, as the sample's are. A plate may also carry a `print_sequence`
+  of its own, which then stands in place of the project's
+  (`PartPlate::get_real_print_seq`).
+- **The plates' lists are not what Bambu Studio goes by.** As it opens a
+  project it works out again which plate each instance is on, from where
+  the instance is (`PartPlateList::reload_all_objects`; the lines that
+  would take the lists are commented out, "we will rebuild later"). A file
+  the slicer wrote agrees with its lists, and `pp-3mf` reads the lists. For
+  writing, it is the positions that must be right.
 - **Plates also have positions.** Plate i (from 0) is at column `i mod
   cols`, row `i div cols`, where `cols` is the square root of the number of
   plates, rounded up; its origin is `(col × 1.2 × width, −row × 1.2 ×
@@ -137,9 +154,14 @@ model's `unit` attribute gives the length unit; every sample says
 - **`Metadata/project_settings.config`** is JSON. The bed is
   `printable_area` (`["0x0","256x0","256x256","0x256"]`). Also read:
   `print_sequence` (`by layer` or `by object`), `brim_width`, `skirt_loops`,
-  `skirt_distance`, `bed_exclude_area`, `enable_prime_tower`.
-- **What goes stale** when instances move: `Metadata/plate_N.json` (each
-  object's bounding box), the thumbnails (`plate_N.png`, `top_N.png`,
+  `skirt_distance`, `enable_prime_tower`, and `bed_exclude_area`, which is
+  rectangles of four points each, each taken as the box around its four
+  (`PartPlate::calc_bounding_boxes`).
+- **What goes stale** when instances move: `Metadata/plate_N.json` (a
+  bounding box and an area for each object; **[ASSUMED]** of its first
+  layer as sliced, since the paper slicer's body, whose edges are rounded,
+  is 69.0 × 110.7 there and 70.1 × 111.8 as a mesh, while a straight-sided
+  part in another project agrees to the digit), the thumbnails (`plate_N.png`, `top_N.png`,
   `pick_N.png` and the rest), `Metadata/cut_information.xml` (a line per
   object) and, in a sliced project, the G-code.
 
@@ -178,8 +200,9 @@ main/
   docs/design.md
 ```
 
-None of the crates exists yet. Tests that need the sample files read
-`print-packer/examples/` and are skipped when it is absent.
+`pp-model` and the reading half of `pp-3mf` exist; the rest do not. Tests
+that need the sample files read `print-packer/examples/` and are skipped
+when it is absent.
 
 `pp-cli` was not asked for. It is here because the path from a file to a
 file can be built, measured and checked in the slicers before there is a
@@ -249,17 +272,23 @@ as fit" and one "as many (3 A) as fit".
 ### Types
 
 - **Project**: which slicer wrote it, the bed, the settings the tool reads
-  (section 6, "Spacing"), the beds, and the archive it came from.
+  (section 6, "Spacing"), the meshes, the instances and the beds. The
+  archive it came from is `pp-3mf`'s to keep, for writing (section 7).
 - **Bed** (a "plate" in Bambu Studio): its index, its origin in the
-  slicer's world, the instances on it.
-- **Instance**: a mesh, or several, with the transform that places it in
-  the world.
+  slicer's world, the instances on it, and whether its objects are printed
+  one at a time (PrusaSlicer says so for the whole project, Bambu Studio
+  for each plate).
+- **Instance**: its volumes, each some triangles of a mesh with what it
+  is to the print (a part, a modifier and so on), and the transform that
+  places them in the world.
 - **Part**: instances are the same part when they name the same meshes and
   their transforms differ only by a turn about Z and a move. The same mesh
   lying flat and standing on end is two parts: they have different shadows.
-  A bed's set is its count of instances by part.
+  A bed's set is its count of instances by part. An instance marked not to
+  be printed is in no set. A part is what the nester places; what is
+  copied is an instance (section 7).
 - **Placement**: a part, a turn about Z and a position on the bed. A
-  placement and one source instance of the part give the new instance's
+  placement and a source instance of the part give the new instance's
   transform; its height above the bed is the source's.
 
 ## 5. Shadows
@@ -271,7 +300,8 @@ do not overlap cannot touch when the printer prints layer by layer.
 - **What counts.** The volumes that are printed (`ModelPart`,
   `normal_part`). Modifiers, support blockers and enforcers, and negative
   volumes are left out. Leaving a negative volume out makes the shadow no
-  smaller than the truth.
+  smaller than the truth. A volume of a kind the tool has not heard of is
+  taken for a part, for the same reason.
 - **Holes are filled.** The engine takes no holes (section 6), so the
   shadow is its outer boundary.
 - **Simplified outward.** The outline is reduced to fewer points within a
@@ -348,7 +378,7 @@ bed's size and adds a set each time the answer is yes.
 
 ### What is refused
 
-A project set to print one object at a time is not nested: the shadows are
+A bed set to print one object at a time is not nested: the shadows are
 not what limits it. The tool says why.
 
 ### Deferred: a lattice to start from
@@ -374,6 +404,13 @@ The output is the input archive with as little changed as can be.
   included.
 - **Meshes are never written again.** A new instance names the mesh that
   is already there.
+- **Every instance of the set is copied k times.** Two instances of one
+  part may still differ in what the slicer keeps for each (in Bambu Studio
+  each copy is an object with settings of its own, its filament among
+  them). So the k sets' placements of a part are dealt out among the bed's
+  instances of that part, k to each, and each new instance is a copy of
+  the one it was dealt to.
+- **Instances not to be printed** are in no set, and stay where they are.
 - **A bed's place.** A placement on bed i is moved by that bed's origin
   (section 2) to give the instance's place in the slicer's world.
 - **Beds not nested** come out as they went in.
@@ -416,12 +453,14 @@ One application, 2D. Its design is not settled; this is what is fixed.
   meant, and slices it. **[ASSUMED]** enough of this can be done from
   their command lines to run it as a test; otherwise by hand, once per
   format change. Bambu Studio wrote the sample but is not installed.
-- **Reading** is checked against the samples: the counts in section 2.
+- **Reading** is checked against the samples: the counts in section 2,
+  and that every instance lies within the bed it was put on and rests on
+  it (`crates/pp-3mf/tests/samples.rs`).
 - **A file written and read again** gives the project that was written.
 - **A layout** is checked apart from the engine: no two shadows nearer
   than the spacing, none over the bed's edge.
-- **Shadows** are written as SVG to be looked at, and their extents
-  compared with the bounding boxes Bambu Studio recorded in `plate_1.json`.
+- **Shadows** are written as SVG to be looked at, and are no smaller than
+  the boxes Bambu Studio recorded in `plate_1.json` (section 2).
 - **The UI** is linted on every screen, as fabric-cutting's is.
 
 ## 10. Assumptions and open questions
@@ -432,6 +471,10 @@ One application, 2D. Its design is not settled; this is what is fixed.
 - The fixed-bed loop builds on sparrow's public parts (section 6).
 - Single-threaded wasm is fast enough (section 6).
 - What each slicer accepts of what we write (section 7).
+- Bambu Studio keeps a plate's width and depth as whole numbers
+  (`PartPlate.hpp`, `int m_plate_width`), and `pp-3mf` uses the size as
+  the settings give it: a printer whose `printable_area` is not whole
+  millimetres would have its plates elsewhere. None seen.
 - The slicers can be driven from the command line as a test (section 9).
 - damascene's native host is enough as it is (section 3).
 
@@ -443,7 +486,6 @@ One application, 2D. Its design is not settled; this is what is fixed.
   proper answer and is not looked into.
 - **Beds that are not rectangles.** v1 refuses them, or nests in the
   largest rectangle inside.
-- **PrusaSlicer projects from before 2.9.0** (section 2).
 - **A bed the user wants left alone.** Presumably a tick per bed.
 - **What the UI looks like** beyond section 8.
 
@@ -452,7 +494,11 @@ One application, 2D. Its design is not settled; this is what is fixed.
 Each step ends with something that can be checked.
 
 1. `pp-model` and `pp-3mf` reading: both formats to a project. Checked
-   against the samples.
+   against the samples. **Done 2026-12-21**: the three samples and two
+   more Bambu Studio projects read as section 2 says; the paper slicer
+   (13.7 MB of XML) reads in 43 ms natively, optimised; the crate builds
+   for `wasm32-unknown-unknown`. `cargo run -p pp-3mf --release --example
+   describe -- file.3mf` says what a project holds.
 2. `pp-shadow`. Checked by eye as SVG, and timed.
 3. `pp-nest`: the fixed-bed loop. Run natively on the samples; counts and
    times recorded here.
@@ -475,4 +521,6 @@ Each step ends with something that can be checked.
 | An opened project is not kept across a reload; the page asks before work is lost (2026-12-21, the user's ruling). | Opening the file again is cheap, and the question covers the costly case. | Keeping the file in the browser's storage: more to build, and a stale copy to explain. |
 | fabric-cutting's code is copied, not depended on. | This tool stands alone, and that repository is another project's. | A shared crate: neither project is settled enough to share a host or a canvas. |
 | v1 nests on the bed's whole rectangle and warns of a wipe tower or a kept area; a part in several pieces is given to the engine as its convex hull; the first spacing offered comes from the brim and skirt (2026-12-21, the user's ruling on three compromises). | Each is the simple thing that is never wrong by overlap, only by waste or by a warning the user can act on. | Fixed obstacles in the engine, and items of several pieces: both need work in or around the engine that v1 can be judged without. |
+| A PrusaSlicer project from before 2.9.0 is refused, with what to do about it (2026-12-22). | Its beds lie another way, the slicer moves its instances on loading, and there is no such file here to check a reading of it against. | Reading the old layout as well: a dozen lines, none of which could be tested, for files a current slicer rewrites on saving. Reading it with the current grid: instances on the wrong bed or on none, and nothing said. |
+| Parts are for nesting; what is copied is an instance, each of a bed's instances k times (2026-12-22). | Two instances with one shadow can differ in what the slicer keeps for each, and a bed's set is of those instances. | Copying one instance of each part for all its copies: a red and a blue copy on the bed would come out all red. Telling such instances apart as parts: the nester would be given two items for one shape, and gains nothing by it. |
 | The slicers' sources are read for the format and nothing is copied from them. | They are AGPL, and the bed grid's rules are in no file. | Working the rules out from sample files alone: three files cannot show the ring order of beds or the legacy layout. |
