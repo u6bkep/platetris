@@ -135,7 +135,7 @@ fn what_is_no_project_is_said_and_nothing_opens() {
 #[test]
 fn an_address_for_a_bed_that_is_not_there_opens_what_is() {
     // With nothing open, a bed's address is the start's.
-    let mut app = app_at("/bed/3");
+    let app = app_at("/bed/3");
     assert_eq!(app.route(), &Route::Start);
     // With a project open, a bed it lacks is its first.
     let Some(mut app) = app_with("oven display mounts.3mf") else { return };

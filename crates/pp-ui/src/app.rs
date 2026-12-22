@@ -512,15 +512,20 @@ impl Hosted for PpApp {
     fn take_downloads(&mut self) -> Vec<(String, Vec<u8>)> {
         std::mem::take(&mut self.downloads)
     }
+
+    fn take_reads(&mut self) -> Vec<(u64, Box<dyn FnOnce(Result<Vec<u8>, String>)>)> {
+        std::mem::take(&mut self.reads)
+            .into_iter()
+            .map(|picked| {
+                let inbox = self.inbox.clone();
+                let read: Box<dyn FnOnce(Result<Vec<u8>, String>)> = Box::new(move |bytes| inbox.push(Incoming::File { name: picked.name, bytes }));
+                (picked.id, read)
+            })
+            .collect()
+    }
 }
 
 impl PpApp {
-    /// The files the host is to read into memory and send to the app's
-    /// inbox.
-    pub fn take_reads(&mut self) -> Vec<Picked> {
-        std::mem::take(&mut self.reads)
-    }
-
     pub fn inbox(&self) -> &Mailbox<Incoming> {
         &self.inbox
     }

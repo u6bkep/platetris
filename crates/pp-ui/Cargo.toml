@@ -79,3 +79,7 @@ web-sys = { version = "0.3", features = [
     "WorkerType",
     "console",
 ] }
+
+[[bin]]
+name = "print-packer-ui"
+path = "src/main.rs"

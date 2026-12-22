@@ -1,7 +1,9 @@
-//! The search as a browser runs it (`docs/design.md` sections 6 and 8):
-//! built for `wasm32-unknown-unknown` and called from JavaScript. There
-//! are no threads there, so the engine's three workers take their turns
-//! one after another.
+//! The search alone, built for `wasm32-unknown-unknown` and called from
+//! JavaScript, to time it as a browser would run it (`docs/design.md`
+//! section 6, "In the browser"). There are no threads there, so the
+//! engine's three workers take their turns one after another. The app's
+//! own page runs the search from `pp-ui`'s wasm, in a worker; this is the
+//! same search without the app.
 //!
 //! `cargo run -p xtask -- web` builds it into `target/web`, and
 //! `tools/time_wasm.mjs` times it under Node.

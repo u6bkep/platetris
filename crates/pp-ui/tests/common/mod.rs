@@ -139,9 +139,7 @@ impl Lints {
         self.screens += 1;
         for (scheme, size) in [ColorScheme::Light, ColorScheme::Dark].into_iter().flat_map(|s| WINDOWS.map(|w| (s, w))) {
             let mut core = settled();
-            let mut prefs = damascene_core::AccessibilityPreferences::default();
-            prefs.color_scheme = Some(scheme);
-            core.set_accessibility_preferences(prefs);
+            core.set_accessibility_preferences(damascene_core::AccessibilityPreferences { color_scheme: Some(scheme), ..Default::default() });
             lay_out(&mut core, app, size);
             lay_out(&mut core, app, size);
             let mut tree = lay_out(&mut core, app, size);

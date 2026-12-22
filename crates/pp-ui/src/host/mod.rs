@@ -30,6 +30,8 @@ pub(crate) mod files;
 mod follow;
 #[cfg(target_arch = "wasm32")]
 mod history;
+#[cfg(target_arch = "wasm32")]
+pub mod worker;
 
 /// fc-ui: what the host drives beyond damascene's `App`: the app's work
 /// after each build, and its places, which the browser's history and
@@ -71,6 +73,13 @@ pub trait Hosted: App + 'static {
     /// The keys that asked for Browse… since the host last asked: the
     /// browser's file chooser opens for each (`host/files.rs`).
     fn take_browses(&mut self) -> Vec<String> {
+        Vec::new()
+    }
+    /// The files to read into memory since the host last asked: each the
+    /// browser's number for it (`host/files.rs`), and what to do with its
+    /// bytes, or with why it could not be read.
+    #[allow(clippy::type_complexity)]
+    fn take_reads(&mut self) -> Vec<(u64, Box<dyn FnOnce(Result<Vec<u8>, String>)>)> {
         Vec::new()
     }
     /// The files to save since the host last asked: each a name and its
@@ -3172,6 +3181,9 @@ mod web_entry {
                         for key in self.app.take_browses() {
                             let window = gfx.window.clone();
                             super::files::browse(key, move || window.request_redraw());
+                        }
+                        for (id, done) in self.app.take_reads() {
+                            super::files::read(id, done);
                         }
                         for (name, bytes) in self.app.take_downloads() {
                             super::files::download(&name, &bytes);

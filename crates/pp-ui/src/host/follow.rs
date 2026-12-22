@@ -615,8 +615,7 @@ mod tests {
         assert_eq!(
             b.calls
                 .iter()
-                .filter(|c| c.starts_with("go"))
-                .last()
+                .rfind(|c| c.starts_with("go"))
                 .map(String::as_str),
             Some("go 2"),
             "{:?}",

@@ -1,9 +1,8 @@
 # Print Packer — Design
 
-Status: **draft 0.8, 2026-12-22**. Reading, shadows, nesting, writing and
-the command line are implemented (`pp-model`, `pp-3mf`, `pp-shadow`,
-`pp-nest`, `pp-cli`: steps 1 to 4 of section 11); the browser build and
-the UI are not. Sections 1, 4 and 6 record
+Status: **draft 0.9, 2026-12-22**. Every step of section 11 has been
+built: reading, shadows, nesting, writing, the command line, the
+browser's search and a first version of the UI. Sections 1, 4 and 6 record
 what the user ruled in conversation on 2026-12-21; section 2 records what
 was read from real files and from the slicers' sources. Items tagged
 **[ASSUMED]** rest on something not yet verified; items tagged **[OPEN]**
@@ -198,14 +197,14 @@ main/
     pp-shadow/          a mesh, placed, to its outline on the bed
     pp-nest/            the fixed-bed search and the engine adapter
     pp-cli/             the whole path from a file to a file, on the command line
-    pp-web/             the search as a browser runs it: what the page's worker calls
+    pp-web/             the search alone, built for a browser, for timing under Node
     pp-ui/              the damascene application, its browser host and native entry
   xtask/                builds what cargo alone does not: the browser's files
   tools/                scripts: timing the browser's build under Node
   docs/design.md
 ```
 
-All but `pp-ui` exist. Tests
+All exist. Tests
 that need the sample files read `print-packer/examples/` and are skipped
 when it is absent.
 
@@ -529,7 +528,7 @@ it can be stopped (below).
   development as when shipped. One of them ("coordinate descent exceeded
   1000 evals") ended 2 of 700 ordinary searches in a panic.
 - **In a browser there are no threads**, and the engine's three workers
-  take their turns one after another (`crates/pp-web`). That is fast
+  take their turns one after another. That is fast
   enough to be worth using: "In the browser", below.
 
 ### What it finds
@@ -754,8 +753,8 @@ One application, 2D. Its design is not settled; this is what is fixed.
 
 ### How `pp-ui` is put together
 
-Being built (step 6); this is the plan it is built to, and what of it
-exists is said in section 11.
+Built (step 6, 2026-12-22) as below. What it looks like beyond this is
+still open (section 10).
 
 - **Files taken from fabric-cutting** (`crates/fc-ui/src` at `ba38392`),
   copied and then changed here:
@@ -780,16 +779,37 @@ exists is said in section 11.
   how it ended. Natively a thread and a channel; in the browser a module
   worker that loads the same wasm, is sent the request, posts each
   layout, and is ended by Stop.
-- **Screens**: nothing open (drop a project, or browse); a bed (its
-  shadows as they lie, then as each layout found has them; spacing,
-  margin and turns; Fill, Stop and Export; the beds as tabs).
+- **Screens** (`screens.rs`): nothing open (drop a project, or browse);
+  a bed (its shadows as they lie, then as each layout found has them;
+  spacing, margin and turns; Fill, Stop and Export; the beds as tabs).
+  A bed is filled with the settings as they stand when Fill is pressed,
+  and a layout found is kept until the bed is filled again. One search
+  runs at a time: Fill on another bed stops it. Export gives the project
+  with every bed that gained, named `<project> packed.3mf`.
+- **A window of its own has no file chooser**: a project is named when
+  it is started, or dropped on the window, and what Export gives is
+  saved beside the project.
 - **Built by** `cargo run -p xtask -- dist`: the page, its script, the
-  worker's script and the wasm into `dist/`, each named by its content's
-  hash. Natively `cargo run -p pp-ui -- project.3mf`, on
+  worker's script and the wasm into `dist/`, each but the page named by
+  its content's hash, and each named relatively, so that the folder is
+  served from anywhere. The wasm is 15.9 MB as built: it is not yet put
+  through `wasm-opt`, nor served compressed. Natively `cargo run -p pp-ui
+  --release -- project.3mf` (the binary is `print-packer-ui`), on
   `damascene-winit-wgpu`.
 - **Tested** as fabric-cutting's is: the app driven as a host drives it,
-  with no window (`tests/common`), and every screen linted
-  (`tests/lint.rs`).
+  with no window (`tests/common`, `tests/bed.rs`: a project opened, a
+  bed filled on a thread, the project exported and read back, the
+  question before unsaved work), and every screen linted in four window
+  sizes and both colour schemes (`tests/lint.rs`).
+- **Seen in a browser**: `tools/web_shot.mjs` (fabric-cutting's) drives
+  the page in headless Chrome. Served from `dist/` by a server of static
+  files, it opened the oven mounts through the file chooser, went to
+  `#/bed/4` by its tab, filled it in the worker (24 crosses in 6 s),
+  stopped, and exported a project whose fourth bed reads back with 24
+  (2026-12-22). This is run by hand; it is not a test.
+- **Not yet seen**: the window of its own, which builds and has not been
+  run on a display; Back and Forward in a browser, and a reload's
+  question, which the host's own tests cover but no run here has shown.
 
 ## 9. Checks
 
@@ -935,10 +955,12 @@ Each step ends with something that can be checked.
    every bed of a project; sections 7 and 9 say how it writes and how the
    slicers judge it.
 5. The search built for wasm, single-threaded, and timed. **Done
-   2026-12-22**: section 6, "In the browser". `crates/pp-web` is what a
-   page's worker will call; `xtask` builds it with its JavaScript.
+   2026-12-22**: section 6, "In the browser". `crates/pp-web` is the search alone,
+   for timing; the page's worker runs `pp-ui`'s own wasm (step 6).
 6. `pp-ui`: the host and canvas brought over, the search behind its
-   interface, then the screens.
+   interface, then the screens. **A first version done 2026-12-22**:
+   section 8 says what is built, how it was seen, and what has not been.
+   `cargo run -p xtask -- dist` builds the page into `dist/`.
 
 ## 12. Decision log
 
